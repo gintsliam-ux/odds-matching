@@ -327,6 +327,24 @@ function overTheOdds(b: TickerBet, margin: number): boolean {
  * six core brands alone dropped Betfair, FanDuel and Fanatics, which price a
  * third of these outcomes between them.
  */
+/** The URL's word for "this user has no tag". Not a tag any book writes. */
+const NO_TAG = '(none)';
+
+/** Does the bet's user carry any of the chosen tags? No choice keeps all. */
+function hasTag(b: TickerBet, chosen: Set<string>): boolean {
+  if (!chosen.size) return true;
+  const tags = b.tags ?? [];
+  if (!tags.length) return chosen.has(NO_TAG);
+  return tags.some((t) => chosen.has(t));
+}
+
+/** Open is still running; settled is resulted. A rejected bet is neither. */
+function inStatus(b: TickerBet, status: 'all' | 'open' | 'settled'): boolean {
+  if (status === 'all') return true;
+  if (b.rejected) return false;
+  return status === 'settled' ? !!b.settled : !b.settled;
+}
+
 function bookColumns(bets: TickerBet[]): string[] {
   const core = BOOKMAKERS.map((b) => b.id);
   const seen = new Set<string>();
@@ -396,6 +414,24 @@ export default function TickerPage() {
   const onlyOut = view === 'overs';
   const setOnlyOut = (v: boolean) => setView(v ? 'overs' : 'all');
   const [outMargin, setOutMargin] = useNumParam('margin', 0);
+  /*
+   * Open, settled, or both. A rejected bet is neither -- it was never on --
+   * so it shows only under "All".
+   */
+  const [statusParam, setStatus] = useParam('status', 'all');
+  const status = statusParam as 'all' | 'open' | 'settled';
+  /*
+   * The risk tags to keep, comma-separated in the URL; a bet passes when its
+   * user carries ANY of them. NO_TAG stands for a user with no tag at all.
+   */
+  const [tagParam, setTagParam] = useParam('tag', '');
+  const tagSet = useMemo(() => new Set(tagParam.split(',').map((t) => t.trim()).filter(Boolean)), [tagParam]);
+  const toggleTag = (t: string) => {
+    const next = new Set(tagSet);
+    if (next.has(t)) next.delete(t);
+    else next.add(t);
+    setTagParam([...next].join(','));
+  };
   const [live, setLive] = useState(false);
   // Ids that arrived on the stream in the last few seconds. The table is
   // newest-first already, so without this a bet landing at the top is
@@ -565,10 +601,46 @@ export default function TickerPage() {
           // A missing stake is not a small stake — it fails the filter rather
           // than being counted as zero and silently dropped at every threshold.
           (minStake === 0 || (typeof b.stake === 'number' && b.stake >= minStake)) &&
-          (!onlyOut || overTheOdds(b, outMargin)),
+          (!onlyOut || overTheOdds(b, outMargin)) &&
+          inStatus(b, status) &&
+          hasTag(b, tagSet),
       ),
-    [bets, brand, sport, activeLeague, minStake, onlyOut, outMargin],
+    [bets, brand, sport, activeLeague, minStake, onlyOut, outMargin, status, tagSet],
   );
+
+  /*
+   * The tag chips and the status counts, over the bets the brand, sport and
+   * league filters leave -- so a count is what clicking the chip would give
+   * you from here, not a figure for the whole feed.
+   *
+   * Tags are whatever the feed is carrying, most common first, plus any that
+   * are selected so a chosen chip cannot vanish when the feed turns over.
+   */
+  const { tagChips, untagged, statusCounts } = useMemo(() => {
+    const base = bets.filter(
+      (b) =>
+        (brand === 'all' || b.brand === brand) &&
+        (sport === 'all' || b.sport === sport) &&
+        (!activeLeague || inLeague(b, activeLeague)),
+    );
+    const c = new Map<string, number>();
+    let none = 0;
+    for (const b of base) {
+      const tags = b.tags ?? [];
+      if (!tags.length) none++;
+      for (const t of new Set(tags)) c.set(t, (c.get(t) ?? 0) + 1);
+    }
+    for (const t of tagSet) if (t !== NO_TAG && !c.has(t)) c.set(t, 0);
+    return {
+      tagChips: [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+      untagged: none,
+      statusCounts: {
+        all: base.length,
+        open: base.filter((b) => inStatus(b, 'open')).length,
+        settled: base.filter((b) => inStatus(b, 'settled')).length,
+      },
+    };
+  }, [bets, brand, sport, activeLeague, tagSet]);
 
   const columns = useMemo(() => bookColumns(bets), [bets]);
 
@@ -803,7 +875,82 @@ export default function TickerPage() {
                 <span className="tabular-nums text-slate-500">{shown.length}</span>
               )}
             </label>
+            <span className="mx-1 h-4 w-px bg-surface-border" />
+            {(['all', 'open', 'settled'] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatus(s)}
+                title={
+                  s === 'open'
+                    ? 'Bets still running: not resulted, cancelled or rejected.'
+                    : s === 'settled'
+                      ? 'Bets that have been resulted, cancelled or refunded.'
+                      : 'Open, settled and rejected bets.'
+                }
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  status === s
+                    ? 'bg-white/10 text-slate-100'
+                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+                }`}
+              >
+                {s === 'all' ? 'Any status' : s === 'open' ? 'Open' : 'Settled'}
+                <span className="ml-1.5 tabular-nums opacity-60">{statusCounts[s]}</span>
+              </button>
+            ))}
           </div>
+
+          {/*
+            * The users' risk tags, on a line of their own for the same reason
+            * the leagues have one: there can be a dozen, and run in beside the
+            * sports they would read as more sports. Any number can be on at
+            * once; a bet is kept when its user carries any of them.
+            */}
+          {(tagChips.length > 0 || tagSet.size > 0) && (
+            <div role="group" aria-label="User tag" className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTagParam('')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  tagSet.size === 0
+                    ? 'bg-white/10 text-slate-100'
+                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+                }`}
+              >
+                All tags
+              </button>
+              {tagChips.map(([t, n]) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => toggleTag(t)}
+                  aria-pressed={tagSet.has(t)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    tagSet.has(t)
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+                  }`}
+                >
+                  {t}
+                  <span className="ml-1.5 tabular-nums opacity-60">{n}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => toggleTag(NO_TAG)}
+                aria-pressed={tagSet.has(NO_TAG)}
+                title="Bets from users with no tag."
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  tagSet.has(NO_TAG)
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+                }`}
+              >
+                No tag
+                <span className="ml-1.5 tabular-nums opacity-60">{untagged}</span>
+              </button>
+            </div>
+          )}
 
           {/*
             * The leagues of the sport above, on their own line.

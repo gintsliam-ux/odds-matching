@@ -431,6 +431,8 @@ export interface TickerBet {
   bonus: boolean;
   /** Struck but refused by the book. Shown, not hidden. */
   rejected: boolean;
+  /** Resulted, cancelled or refunded. Absent on a row from an older server. */
+  settled?: boolean;
   fixtureId: string | null;
   /** The book's own event id, for linking back to their page. */
   eventId: string | null;

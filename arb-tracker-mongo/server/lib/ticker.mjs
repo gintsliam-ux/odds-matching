@@ -262,7 +262,7 @@ async function swiftSingles(db, since) {
     .limit(LIMIT)
     .project({
       bet_time: 1, odd: 1, bet_amount: 1, legs: 1, is_bonus: 1, bet_id: 1, user_id: 1,
-      bet_status: 1,
+      bet_status: 1, 'derived.legs_breakdown.result': 1,
       'derived.sport': 1, 'derived.market_raw': 1, 'derived.mt': 1,
       'derived.legs_event_ids': 1, 'derived.minLegEventTime': 1,
     })
@@ -318,6 +318,15 @@ export function mapSwift(b) {
     // Struck but refused. Kept on the feed and marked, rather than dropped:
     // a rejection is something you want to SEE happening.
     rejected: /^rejected/i.test(String(b.bet_status ?? '')),
+    /*
+     * Settled, from the leg's own result: these are singles, so the first leg
+     * IS the bet. `bet_status` cannot answer it -- "paid" is written when the
+     * stake is taken, and 252 of 3,000 recent paid bets were still unresulted.
+     * A cancelled or refunded bet is finished too.
+     */
+    settled:
+      /^(won|lost|void)/i.test(String(b.derived?.legs_breakdown?.[0]?.result ?? '')) ||
+      /^(cancel|fullyrefunded)/i.test(String(b.bet_status ?? '')),
     bonus: !!b.is_bonus || saysBonus(sd.name ?? leg.selections?.[0]?.name),
     eventId: (b.derived?.legs_event_ids ?? [])[0] ?? null,
   };
@@ -433,6 +442,9 @@ export function mapMulti(m) {
     price: num(m.price),
     stake: num(m.amount_bet),
     rejected: /^rejected/i.test(String(m.bet_status ?? '')),
+    // "Accepted" until it is resulted; then "No Return", "Return @ ..." or a
+    // cancellation, all of which are the end of the bet.
+    settled: /^(no return|return|cancel)/i.test(String(m.bet_status ?? '')),
     bonus: num(m.bonus_bet) ? true : saysBonus(m.selections),
     eventId: m.event_identifier != null ? String(m.event_identifier) : null,
   };
