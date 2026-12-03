@@ -108,12 +108,18 @@ function PlayerCard({
   const markets = market === 'all' ? player.markets : player.markets.filter((m) => m.market === market);
   if (!markets.length) return null;
   return (
-    <section className="overflow-hidden rounded-lg border border-surface-border bg-surface-raised/40">
+    // No overflow-hidden here: it would make the card its own scroll box and
+    // the name could not stick to the panel's.
+    <section className="rounded-lg border border-surface-border bg-surface-raised/40">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]"
+        // Pinned while his rows scroll under it, and pushed off by the next
+        // player's — so the name on screen is always whose prices these are.
+        className={`sticky top-0 z-10 flex w-full items-center gap-2 bg-surface-raised px-3 py-2 text-left hover:bg-[#161b27] ${
+          open ? 'rounded-t-lg border-b border-surface-border/60' : 'rounded-lg'
+        }`}
       >
         {open ? <ChevronDown size={14} className="text-slate-500" /> : <ChevronRight size={14} className="text-slate-500" />}
         {team && <TeamLogo name={team.name} size={18} country={team.country} logo={team.logo} />}
@@ -124,7 +130,7 @@ function PlayerCard({
         </span>
       </button>
       {open && (
-        <div className="overflow-x-auto border-t border-surface-border/60">
+        <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-surface-border/60 text-[10px] uppercase tracking-wide text-slate-500">
@@ -249,8 +255,8 @@ export function PropsPanel({
           </div>
         }
       />
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-        <p className="text-[11px] text-slate-500">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-3">
+        <p className="pt-3 text-[11px] text-slate-500">
           {data.source === 'closing' ? 'Closing prices' : 'Current prices'} · {players.length} players ·{' '}
           {data.count.toLocaleString()} prices from {data.books.length} books · best price in green
         </p>
