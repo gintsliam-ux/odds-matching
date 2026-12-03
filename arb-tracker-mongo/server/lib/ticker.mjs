@@ -1221,6 +1221,19 @@ export function parsePlayerProp(market, outcome, sport) {
   if (/same game multi|\bsgm\b|\bmultis?\b/.test(km) || /,\s|\s&\s|\bto get\b/.test(o)) return null;
   if (!/\bplayer\b/.test(km) && /\b(total|team|match points|match goals|game points)\b/.test(km)) return null;
 
+  /*
+   * Swiftbet's "First points scorer - Stephen Curry (Match)". No side and no
+   * line: the player is the selection. Books list it as First Basket or as
+   * First Basket Including FT, so both are asked for. The per-team version
+   * ("First team points scorer") is a different market nobody else quotes, and
+   * is left unpriced.
+   */
+  if (sportLabel(sport) === 'Basketball' && /^first points scorer\b/i.test(o.trim()) && !/\bteam\b/.test(`${km} ${ko}`)) {
+    const who = o.replace(/^\s*first points scorer\s*-?\s*/i, '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!/^[A-Za-z'.\u00C0-\u024F-]+(\s[A-Za-z'.\u00C0-\u024F-]+)+$/.test(who)) return null;
+    return { kind: 'prop', marketIds: [], market: 'First Basket', markets: ['First Basket', 'First Basket Including FT'], name: who, side: null, line: null, first: true };
+  }
+
   const stats = new Set();
   let text = `${km} ${ko}`;
   for (const [re, stat] of words) {
@@ -1991,7 +2004,7 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
     for (const [b, w] of want) {
       // A team's own total rides the same call: the capture stores none
       // either, and three US books quote a ladder of them on every NBA game.
-      const markets = w.kind === 'prop' ? [w.market] : w.kind === 'live' ? w.markets : [teamTotalMarket(w)];
+      const markets = w.kind === 'prop' ? (w.markets ?? [w.market]) : w.kind === 'live' ? w.markets : [teamTotalMarket(w)];
       if (!markets[0]) continue;
       const m = byEventId.get(String(b.eventId));
       if (!m) continue;
@@ -2074,11 +2087,14 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         // The market is Optic's name, the player is matched the way a runner
         // is, and the line and side both have to agree: "25+" is only ever
         // the Over 24.5 row, never the main line beside it.
-        const inMarket = all.filter((r) => !r.is_lay && r.market_name === w.market);
+        const inMarket = all.filter((r) => !r.is_lay && (w.markets ?? [w.market]).includes(r.market_name));
         playerRows = pickByName(inMarket, w.name);
         hits = playerRows.filter(
           (r) => sameLine(r.line, w.line) && r.outcome_no === (w.side === 'over' ? 1 : 2),
         );
+        // A first scorer is the player's one row per book. No fair: books list
+        // ten names, not the field, so there is nothing whole to de-vig.
+        if (w.first) { hits = playerRows; playerRows = null; }
       }
       let liveGroup = null;
       if (w.kind === 'live') ({ hits, group: liveGroup } = liveHits(all, w));
