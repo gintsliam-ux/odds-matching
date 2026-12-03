@@ -93,10 +93,9 @@ const price = (r) => {
  * for, eight markets a call, and the surface answers from the stored closes
  * itself when a book has nothing live.
  */
-export async function propsForFixture(fixtureId, { closed = false } = {}) {
+async function propRows(fixtureId, closed) {
   let rows = [];
   let source = 'live';
-  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId)]);
   if (closed) {
     rows = await apiPropClose(fixtureId);
     source = 'closing';
@@ -106,6 +105,47 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     rows = (await Promise.all(calls)).flat();
     if (rows.length && rows.every((r) => r.status === 'closed')) source = 'closing';
   }
+  return { rows, source };
+}
+
+/**
+ * One player's price history on a fixture: for each of his prices, where it
+ * opened and how it moved. Asked for when a player's block is first hovered
+ * rather than sent with the tab — nine thousand ladders nobody looks at would
+ * be most of the payload. Keyed `market|line|side` then book, the shape the
+ * hover card's PriceDetail takes.
+ *
+ * A game the stream collector watched has every change; one filled in from
+ * Optic's history afterwards has the open and the close and nothing between.
+ */
+export async function propHistory(fixtureId, player, { closed = false } = {}) {
+  const { rows } = await propRows(fixtureId, closed);
+  const out = {};
+  for (const r of rows) {
+    if (r.is_lay || playerKey(r) !== player) continue;
+    const p = price(r);
+    if (p == null) continue;
+    const under = r.outcome_no === 2 || /^(under|no)$/i.test(String(r.selection_line ?? ''));
+    const k = `${r.market_name}|${r.line == null ? '' : Number(r.line)}|${under ? 'under' : 'over'}`;
+    const isClose = r.status === 'closed';
+    (out[k] ??= {})[bookId(r.sportsbook)] = {
+      bookId: bookId(r.sportsbook),
+      price: p,
+      open: r.open_price ?? null,
+      openAt: r.open_at ?? null,
+      flucs: (r.flucs ?? []).filter((f) => f && typeof f.p === 'number' && f.t),
+      snapshots: isClose ? [{ label: 'Close', price: p }] : [],
+      daily: [],
+      updatedAt: isClose ? null : r.current_at ?? null,
+      status: isClose ? 'closed' : r.status ?? null,
+    };
+  }
+  return out;
+}
+
+export async function propsForFixture(fixtureId, { closed = false } = {}) {
+  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId)]);
+  const { rows, source } = await propRows(fixtureId, closed);
 
   const players = new Map();
   const books = new Map();

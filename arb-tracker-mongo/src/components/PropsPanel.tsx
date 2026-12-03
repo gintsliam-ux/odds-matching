@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Search, UserRound } from 'lucide-react';
-import { fetchProps, type FixtureProps, type PropPlayer } from '../lib/db';
+import { fetchProps, fetchPropHistory, type FixtureProps, type PropHistory, type PropPlayer } from '../lib/db';
+import { PriceCard, type HoverTarget } from './PriceCard';
+import { useCapabilities } from '../lib/capabilitiesContext';
 import { brandById } from '../lib/markets';
 import { BookmakerLogo } from './BookmakerLogo';
 import { TeamLogo } from './TeamLogo';
@@ -32,7 +34,7 @@ export interface PropTeam { name: string; logo?: string | null; country?: string
 /** Our own column: beside the field, never the "best" it is compared with. */
 const OURS = new Set(['mybet']);
 
-interface Row { key: string; market: string | null; label: string; prices: Record<string, number>; main: boolean; start: boolean }
+interface Row { key: string; title: string; market: string | null; label: string; prices: Record<string, number>; main: boolean; start: boolean }
 
 /** A player's markets as table rows: each line's over, then its under. */
 function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[] {
@@ -47,7 +49,8 @@ function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[
       for (const side of ['over', 'under'] as const) {
         if (!Object.keys(l[side]).length) continue;
         rows.push({
-          key: `${m.market}|${l.line}|${side}`,
+          key: `${m.market}|${l.line ?? ''}|${side}`,
+          title: `${shortMarket(m.market)} ${yn ? (side === 'over' ? 'Yes' : 'No') : `${side === 'over' ? 'Over' : 'Under'} ${l.line ?? ''}`}`,
           market: first ? shortMarket(m.market) : null,
           label: yn ? (side === 'over' ? 'Yes' : 'No') : `${side === 'over' ? 'Over' : 'Under'} ${l.line ?? ''}`,
           prices: l[side],
@@ -67,10 +70,15 @@ function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[
  * only until the next player's pushes it out.
  */
 function PlayerRows({
-  player, team, books, market, allLines, open, onToggle,
+  player, team, books, market, allLines, open, onToggle, history, onNeedHistory, onHover,
 }: {
   player: PropPlayer;
   team: PropTeam | null;
+  /** His opens and price changes, once fetched; null until then. */
+  history: PropHistory | null;
+  /** The pointer is over his block: fetch the history if it is not here yet. */
+  onNeedHistory: (() => void) | null;
+  onHover: (t: HoverTarget | null) => void;
   books: string[];
   market: string;
   allLines: boolean;
@@ -80,7 +88,7 @@ function PlayerRows({
   const rows = playerRows(player, market, allLines);
   if (!rows.length) return null;
   return (
-    <tbody>
+    <tbody onMouseEnter={onNeedHistory ?? undefined} onFocus={onNeedHistory ?? undefined}>
       <tr>
         <td colSpan={books.length + 2} className="sticky top-14 z-20 border-b border-surface-border bg-surface p-0">
           <button
@@ -129,10 +137,19 @@ function PlayerRows({
             {books.map((b) => {
               const p = row.prices[b];
               const isBest = p != null && best != null && !OURS.has(b) && p === best[1];
+              // The same card the Markets tab raises: open, moves, close.
+              const detail = p != null ? history?.[row.key]?.[b] : undefined;
+              const show = (el: HTMLTableCellElement) =>
+                detail && onHover({ detail, title: `${player.name} ${row.title}`, column: brandById(b)?.name ?? b, rect: el.getBoundingClientRect() });
               return (
                 <td
                   key={b}
-                  className={`border-l border-surface-border px-1.5 py-2 text-center tabular-nums ${
+                  tabIndex={detail ? 0 : undefined}
+                  onMouseEnter={(e) => show(e.currentTarget)}
+                  onMouseLeave={(e) => { if (document.activeElement !== e.currentTarget) onHover(null); }}
+                  onFocus={(e) => show(e.currentTarget)}
+                  onBlur={() => onHover(null)}
+                  className={`${detail ? 'cursor-help transition-colors hover:bg-white/[0.07] ' : ''}border-l border-surface-border px-1.5 py-2 text-center tabular-nums ${
                     isBest
                       ? 'bg-emerald-500/10 font-semibold text-emerald-300'
                       : p != null
@@ -174,11 +191,25 @@ export function PropsPanel({
   const [lines, setLines] = useParam('lines', 'main');
   const [query, setQuery] = useState('');
   const [shut, setShut] = useState<Set<string>>(new Set());
+  // Price history per player, fetched the first time his block is pointed at.
+  const canHover = useCapabilities().priceHistory;
+  const [history, setHistory] = useState<Record<string, PropHistory | 'loading'>>({});
+  const [hover, setHover] = useState<HoverTarget | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const needHistory = (key: string) => {
+    if (history[key]) return;
+    setHistory((h) => ({ ...h, [key]: 'loading' }));
+    fetchPropHistory(fixtureId, key, closed)
+      .then((d) => setHistory((h) => ({ ...h, [key]: d })))
+      .catch(() => setHistory((h) => { const n = { ...h }; delete n[key]; return n; }));
+  };
 
   useEffect(() => {
     let live = true;
     setData(null);
     setError(null);
+    setHistory({});
+    setHover(null);
     const load = () =>
       fetchProps(fixtureId, closed)
         .then((d) => { if (live) { setData(d); setError(null); } })
@@ -250,7 +281,8 @@ export function PropsPanel({
         {data.source === 'closing' ? 'Closing prices' : 'Current prices'} · {players.length} players ·{' '}
         {data.count.toLocaleString()} prices from {data.books.length} books
       </p>
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* Scrolling detaches the card from the cell it describes, so drop it. */}
+      <div className="min-h-0 flex-1 overflow-auto" onScroll={() => setHover(null)}>
         <table className="w-full border-separate border-spacing-0 text-sm">
           <thead>
             <tr className="h-14">
@@ -277,6 +309,9 @@ export function PropsPanel({
               key={p.key}
               player={p}
               team={p.team === 'home' ? home : p.team === 'away' ? away : null}
+              history={typeof history[p.key] === 'object' ? (history[p.key] as PropHistory) : null}
+              onNeedHistory={canHover && !history[p.key] ? () => needHistory(p.key) : null}
+              onHover={(t) => { if (t) setNow(Date.now()); setHover(t); }}
               books={data.books}
               market={active}
               allLines={allLines}
@@ -293,6 +328,7 @@ export function PropsPanel({
         </table>
         {!players.length && <p className="p-6 text-center text-xs text-slate-500">No player matches.</p>}
       </div>
+      {canHover && hover && <PriceCard target={hover} now={now} />}
     </div>
   );
 }

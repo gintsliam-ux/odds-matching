@@ -18,7 +18,7 @@ import { marketMovers } from './movers.mjs';
 import { delayedSettlements, lateBets } from './exposure.mjs';
 import { apiHealth } from './sportApi.mjs';
 import { betsForFixture } from './bets.mjs';
-import { propsForFixture } from './props.mjs';
+import { propHistory, propsForFixture } from './props.mjs';
 import {
   addTabCompetition, clearTournamentMapping, saveTabMapping, saveTournamentMapping,
   saveTournamentMappings, tabMapping, tournamentMapping,
@@ -200,6 +200,15 @@ const ROUTES = {
     if (!id) return { fixture: null, source: 'none', books: [], markets: [], count: 0, players: [] };
     const closed = url.searchParams.get('closed') === '1';
     return cached(`props:${id}:${closed ? 1 : 0}`, closed ? 5 * 60_000 : 30_000, () => propsForFixture(id, { closed }));
+  },
+  // One player's opens and price changes, for the props tab's hover card.
+  // Not on the trading list: that role is served the current price only.
+  'GET /api/props/history': (url) => {
+    const id = url.searchParams.get('fixture') ?? '';
+    const player = (url.searchParams.get('player') ?? '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!id || !player) return {};
+    const closed = url.searchParams.get('closed') === '1';
+    return cached(`propHist:${id}:${player}:${closed ? 1 : 0}`, closed ? 5 * 60_000 : 30_000, () => propHistory(id, player, { closed }));
   },
   'GET /api/player-stats': (url) => {
     const id = url.searchParams.get('fixture') ?? '';

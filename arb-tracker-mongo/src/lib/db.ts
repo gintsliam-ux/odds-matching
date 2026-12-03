@@ -278,6 +278,11 @@ export interface FixtureProps {
   players: PropPlayer[];
 }
 
+/** One player's price history: `market|line|side` -> book id -> the hover card's detail. */
+export type PropHistory = Record<string, Record<string, import('./markets').PriceDetail>>;
+export const fetchPropHistory = (fixtureId: string, player: string, closed: boolean): Promise<PropHistory> =>
+  apiGet<PropHistory>(`/api/props/history?fixture=${encodeURIComponent(fixtureId)}&player=${encodeURIComponent(player)}${closed ? '&closed=1' : ''}`);
+
 /** Player props for one fixture, grouped by player. `closed` once it has started. */
 export const fetchProps = (fixtureId: string, closed: boolean): Promise<FixtureProps> =>
   apiGet<FixtureProps>(`/api/props?fixture=${encodeURIComponent(fixtureId)}${closed ? '&closed=1' : ''}`);
