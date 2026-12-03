@@ -132,6 +132,25 @@ async function swiftPropRows(fixtureId) {
     for (const m of ev.markets ?? []) {
       if (m.status && !/^open$/i.test(m.status)) continue;
       const name = String(m.name ?? '');
+      // The other spelling: "Player points Tre Jones" / "Player points over
+      // under Tre Jones 12.5", where the selection says it all — "Player
+      // points - Tre Jones 5+ (Match)", "… - Tre Jones over 12.5 (Match)",
+      // "Double double - Tre Jones (Match)". Some players are listed this way
+      // only. A period other than the match is a different market.
+      if (/^Player /i.test(name)) {
+        for (const sel of m.selections ?? []) {
+          const sn = String(sel.name ?? '');
+          const y = sn.match(/^(?:Player )?(.+?) - (.+?)(?: (over|under) (\d+(?:\.\d+)?)| (\d+)\+)?(?: \((.+)\))?$/i);
+          if (!y || (y[6] && !/^match$/i.test(y[6]))) continue;
+          const market = SWIFT_STAT[y[1].toLowerCase()];
+          if (!market) continue;
+          const yn = market === 'Player Double Double' || market === 'Player Triple Double';
+          const line = y[3] ? Number(y[4]) : y[5] ? Number(y[5]) - 0.5 : yn ? 0.5 : null;
+          if (line == null) continue;
+          out.push({ market, line, name: y[2], side: sideOf.get(nameKey(y[2])) ?? null, under: /under/i.test(y[3] ?? ''), price: Number(sel.odds) });
+        }
+        continue;
+      }
       let x = name.match(/^(.+?) over\/under - (.+?) (\d+(?:\.\d+)?)$/i);
       if (x) {
         const market = SWIFT_STAT[x[1].toLowerCase()];
