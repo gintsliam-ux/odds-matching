@@ -14,6 +14,7 @@ export const PROP_TAB_MARKETS = [
   'Player Double Double', 'Player Triple Double',
   '1st Quarter Player Points', '1st Quarter Player Rebounds', '1st Quarter Player Assists',
 ];
+const OUR_BOOKS = new Set(['swiftbet', 'mybet']);
 const ORDER = new Map(PROP_TAB_MARKETS.map((m, i) => [m, i]));
 const PER_CALL = 8;
 
@@ -258,12 +259,21 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
 
   const players = new Map();
   const books = new Map();
+  const ours = new Set();
   for (const r of rows) {
     if (r.is_lay || !ORDER.has(r.market_name)) continue;
     const p = price(r);
     const pk = playerKey(r);
     if (p == null || !pk) continue;
     const book = bookId(r.sportsbook);
+    // Our own books are in the feed too now (the collector that keeps their
+    // history and their closing prices). Before the start the brands' own
+    // feeds are read below and are minutes fresher, so those rows stand in;
+    // after it the feed's closing prices are all there is.
+    if (OUR_BOOKS.has(book)) {
+      if (!closed) continue;
+      ours.add(book);
+    }
     const under = r.outcome_no === 2 || /^(under|no)$/i.test(String(r.selection_line ?? ''));
     const line = r.line == null ? null : Number(r.line);
     const pl = players.get(pk) ?? { key: pk, name: r.selection, names: new Map(), markets: new Map(), n: 0 };
@@ -305,6 +315,8 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     const pk = playerKeyFor(r.name, players);
     if (!pk) continue;
     if (r.side && !sides.has(pk)) sides.set(pk, r.side);
+    // The stored closing price, where there is one, is the price at the start.
+    if (ours.has('mybet')) continue;
     if (!(r.price > 1)) continue;
     const pl = players.get(pk) ?? { key: pk, name: r.name, names: new Map([[r.name, 1]]), markets: new Map(), n: 0 };
     players.set(pk, pl);
@@ -350,7 +362,10 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     fixture: fixtureId,
     source: out.length ? source : 'none',
     // Ours first, then the field by how much of the game each prices.
-    books: [...(swiftN ? ['swiftbet'] : []), ...(mybetN ? ['mybet'] : []), ...[...books.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b)],
+    books: [
+      ...['swiftbet', 'mybet'].filter((b) => ours.has(b) || (b === 'swiftbet' ? swiftN : mybetN)),
+      ...[...books.entries()].filter(([b]) => !OUR_BOOKS.has(b)).sort((a, b) => b[1] - a[1]).map(([b]) => b),
+    ],
     mybet: mybetN,
     swiftbet: swiftN,
     markets: PROP_TAB_MARKETS.filter((m) => out.some((p) => p.markets.some((x) => x.market === m))),
