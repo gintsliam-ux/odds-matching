@@ -450,6 +450,11 @@ export interface TickerBet {
   fairBlend?: number | null;
   fairBooks?: number;
   /**
+   * The blend is an estimate: the books quote one side of this prop line, so
+   * each book's margin was borrowed from its two-sided line on the same player.
+   */
+  fairEstimated?: boolean;
+  /**
    * The risk tag the book keeps against this bettor — "Monitor", "Good
    * client|Tier 4", "barring order". Empty when the book holds none.
    */

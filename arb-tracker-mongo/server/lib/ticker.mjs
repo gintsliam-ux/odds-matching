@@ -2067,12 +2067,16 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
        * worse than it was.
        */
       let hits = [];
+      // Every row on this bet's player in its market, whatever the line: the
+      // estimate below needs the lines a book prices both ways.
+      let playerRows = null;
       if (w.kind === 'prop') {
         // The market is Optic's name, the player is matched the way a runner
         // is, and the line and side both have to agree: "25+" is only ever
         // the Over 24.5 row, never the main line beside it.
         const inMarket = all.filter((r) => !r.is_lay && r.market_name === w.market);
-        hits = pickByName(inMarket, w.name).filter(
+        playerRows = pickByName(inMarket, w.name);
+        hits = playerRows.filter(
           (r) => sameLine(r.line, w.line) && r.outcome_no === (w.side === 'over' ? 1 : 2),
         );
       }
@@ -2127,8 +2131,74 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
           b.fairBooks = f.fairBooks;
         }
       }
+      if (b.fairBlend == null && playerRows) {
+        const est = estimatedPropFair(hits, playerRows, priceField);
+        if (est) {
+          b.fairBlend = est.fair;
+          b.fairBooks = est.books;
+          b.fairEstimated = true;
+        }
+      }
     }
   }
+}
+
+/**
+ * A fair price for a prop line the books quote one side of.
+ *
+ * "Jenkins 15+ points" is the over at 14.5, and on an alternate line that is
+ * all most books put up: six of them closed an over there and none an under.
+ * With one side there is no margin to divide out, so fairsFor rightly returns
+ * nothing -- and that was 22 of 30 settled prop bets on one game.
+ *
+ * Each of those books does price the same player's same stat both ways at its
+ * main line. So its margin is taken from there -- the two-sided line nearest
+ * the bet's -- and assumed to hold at the bet's line: implied probability
+ * divided by that overround, averaged across the books that have both.
+ *
+ * It is an ESTIMATE and says so (`fairEstimated`). Books load more margin onto
+ * the long end of a ladder than onto the main line, so on a big price this
+ * comes out a little short of the true fair. Two books at least, as for the
+ * blend proper, and the same overround band fair.mjs accepts for a two-way.
+ */
+function estimatedPropFair(hits, playerRows, field) {
+  const price = (r) => {
+    const p = Number(r?.[field]);
+    return Number.isFinite(p) && p > 1 && String(r.status ?? '').toLowerCase() !== 'suspended' ? p : null;
+  };
+  const betLine = Number(hits[0]?.line);
+  if (!Number.isFinite(betLine)) return null;
+  let sum = 0;
+  let books = 0;
+  const seen = new Set();
+  for (const h of hits) {
+    const p = price(h);
+    if (p == null || seen.has(h.sportsbook)) continue;
+    seen.add(h.sportsbook);
+    // This book's lines on the player with both an over and an under.
+    const byLine = new Map();
+    for (const r of playerRows) {
+      if (r.sportsbook !== h.sportsbook || r.line == null || price(r) == null) continue;
+      if (r.outcome_no !== 1 && r.outcome_no !== 2) continue;
+      const sides = byLine.get(r.line) ?? {};
+      sides[r.outcome_no] = Math.max(sides[r.outcome_no] ?? 0, price(r));
+      byLine.set(r.line, sides);
+    }
+    let best = null;
+    for (const [line, sides] of byLine) {
+      if (!sides[1] || !sides[2]) continue;
+      const total = 1 / sides[1] + 1 / sides[2];
+      if (total < 1 || total > 1.4) continue;
+      const gap = Math.abs(Number(line) - betLine);
+      if (!best || gap < best.gap) best = { gap, total };
+    }
+    if (!best) continue;
+    sum += 1 / p / best.total;
+    books += 1;
+  }
+  if (books < 2) return null;
+  const prob = sum / books;
+  return prob > 0 && prob < 1 ? { fair: Math.round((1 / prob) * 1000) / 1000, books } : null;
 }
 
 /* -------------------------------------------------------------------- feed */

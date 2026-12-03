@@ -277,10 +277,13 @@ function FairCell({
   fair,
   price,
   what,
+  estimated = false,
 }: {
   fair: number | null | undefined;
   price: number | null;
   what: string;
+  /** Shown with a leading "~": see fairEstimated on TickerBet. */
+  estimated?: boolean;
 }) {
   if (fair == null) {
     return (
@@ -300,6 +303,7 @@ function FairCell({
             } the fair price`
       }
     >
+      {estimated && <span className="text-amber-400/80">~</span>}
       {fmt(fair)}
     </span>
   );
@@ -1245,7 +1249,14 @@ export default function TickerPage() {
                       <FairCell
                         fair={b.fairBlend}
                         price={b.price}
-                        what={b.fairBooks ? `a blend of ${b.fairBooks} books` : 'the blend'}
+                        what={
+                          b.fairEstimated
+                            ? `ESTIMATED from ${b.fairBooks} books that quote only this side of the line, each with its margin taken from its two-sided line on the same player`
+                            : b.fairBooks
+                              ? `a blend of ${b.fairBooks} books`
+                              : 'the blend'
+                        }
+                        estimated={!!b.fairEstimated}
                       />
                     </td>
                     {columns.map((id) => {
