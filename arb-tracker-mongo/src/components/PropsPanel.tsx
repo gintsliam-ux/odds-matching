@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Search, UserRound } from 'lucide-react';
-import { fetchProps, type FixtureProps, type PropLine, type PropPlayer } from '../lib/db';
+import { fetchProps, type FixtureProps, type PropPlayer } from '../lib/db';
 import { brandById } from '../lib/markets';
 import { BookmakerLogo } from './BookmakerLogo';
 import { TeamLogo } from './TeamLogo';
@@ -23,78 +23,50 @@ const PILL: Record<string, string> = {
 const pill = (m: string) => PILL[m] ?? shortMarket(m);
 const YES_NO = /Double Double|Triple Double/;
 
-const fmt = (p: number) => (p >= 10 ? p.toFixed(1) : p.toFixed(2));
+const fmt = (p: number) => p.toFixed(2);
+// The Markets tab's main-line tint, opaque so the sticky cell hides what scrolls under it.
+const PICKEM_TINT = 'bg-[linear-gradient(rgba(16,185,129,0.06),rgba(16,185,129,0.06))]';
 
 export interface PropTeam { name: string; logo?: string | null; country?: string | null }
 
-/** One side of one line: the label, then a price under each book. */
-function SideRow({
-  label, prices, books, lead,
-}: {
-  label: string;
-  prices: Record<string, number>;
-  books: string[];
-  /** The market name, on the first row of a market only. */
-  lead: string | null;
-}) {
-  const best = Math.max(0, ...Object.values(prices));
-  return (
-    <tr className="border-b border-surface-border/40 last:border-0 hover:bg-white/[0.03]">
-      <td className="whitespace-nowrap px-3 py-1 text-slate-300">{lead ?? ''}</td>
-      <td className="whitespace-nowrap px-2 py-1 text-slate-400">{label}</td>
-      {books.map((b) => {
-        const p = prices[b];
-        return (
-          <td
-            key={b}
-            className={`px-2 py-1 text-right tabular-nums ${
-              p == null ? 'text-slate-700' : p === best ? 'font-semibold text-emerald-300' : 'text-slate-300'
-            }`}
-          >
-            {p == null ? '–' : fmt(p)}
-          </td>
-        );
-      })}
-    </tr>
-  );
-}
+/** Our own column: beside the field, never the "best" it is compared with. */
+const OURS = new Set(['mybet']);
 
-function linesRows(market: string, lines: PropLine[], books: string[]) {
-  const rows: React.ReactNode[] = [];
-  let first = true;
-  for (const l of lines) {
-    const yn = YES_NO.test(market);
-    const hasOver = Object.keys(l.over).length > 0;
-    const hasUnder = Object.keys(l.under).length > 0;
-    if (hasOver) {
-      rows.push(
-        <SideRow
-          key={`${market}|${l.line}|o`}
-          lead={first ? shortMarket(market) : null}
-          label={yn ? 'Yes' : `Over ${l.line ?? ''}`}
-          prices={l.over}
-          books={books}
-        />,
-      );
-      first = false;
-    }
-    if (hasUnder) {
-      rows.push(
-        <SideRow
-          key={`${market}|${l.line}|u`}
-          lead={first ? shortMarket(market) : null}
-          label={yn ? 'No' : `Under ${l.line ?? ''}`}
-          prices={l.under}
-          books={books}
-        />,
-      );
-      first = false;
+interface Row { key: string; market: string | null; label: string; prices: Record<string, number>; main: boolean; start: boolean }
+
+/** A player's markets as table rows: each line's over, then its under. */
+function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[] {
+  const rows: Row[] = [];
+  for (const m of player.markets) {
+    if (market !== 'all' && m.market !== market) continue;
+    const yn = YES_NO.test(m.market);
+    let first = true;
+    // The main line, and with it any rung Mybet prices: its ladder rarely
+    // lands on the main line, and it is the price being checked.
+    for (const l of allLines ? m.lines : m.lines.filter((x) => x.line === m.main || x.over.mybet != null)) {
+      for (const side of ['over', 'under'] as const) {
+        if (!Object.keys(l[side]).length) continue;
+        rows.push({
+          key: `${m.market}|${l.line}|${side}`,
+          market: first ? shortMarket(m.market) : null,
+          label: yn ? (side === 'over' ? 'Yes' : 'No') : `${side === 'over' ? 'Over' : 'Under'} ${l.line ?? ''}`,
+          prices: l[side],
+          main: l.line === m.main,
+          start: first,
+        });
+        first = false;
+      }
     }
   }
   return rows;
 }
 
-function PlayerCard({
+/**
+ * One player: a sticky name row, then his lines. Its own <tbody>, as each
+ * market is on the Markets tab, so the name is pinned under the column header
+ * only until the next player's pushes it out.
+ */
+function PlayerRows({
   player, team, books, market, allLines, open, onToggle,
 }: {
   player: PropPlayer;
@@ -105,63 +77,82 @@ function PlayerCard({
   open: boolean;
   onToggle: () => void;
 }) {
-  const markets = market === 'all' ? player.markets : player.markets.filter((m) => m.market === market);
-  if (!markets.length) return null;
+  const rows = playerRows(player, market, allLines);
+  if (!rows.length) return null;
   return (
-    // No overflow-hidden here: it would make the card its own scroll box and
-    // the name could not stick to the panel's.
-    <section className="rounded-lg border border-surface-border bg-surface-raised/40">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        // Pinned while his rows scroll under it, and pushed off by the next
-        // player's — so the name on screen is always whose prices these are.
-        className={`sticky top-0 z-10 flex w-full items-center gap-2 bg-surface-raised px-3 py-2 text-left hover:bg-[#161b27] ${
-          open ? 'rounded-t-lg border-b border-surface-border/60' : 'rounded-lg'
-        }`}
-      >
-        {open ? <ChevronDown size={14} className="text-slate-500" /> : <ChevronRight size={14} className="text-slate-500" />}
-        {team && <TeamLogo name={team.name} size={18} country={team.country} logo={team.logo} />}
-        <span className="text-sm font-semibold text-slate-100">{player.name}</span>
-        <span className="text-[11px] text-slate-500">
-          {markets.length} {markets.length === 1 ? 'market' : 'markets'}
-          {player.points != null && ` · points line ${player.points}`}
-        </span>
-      </button>
-      {open && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-surface-border/60 text-[10px] uppercase tracking-wide text-slate-500">
-                <th className="px-3 py-1.5 text-left font-medium">Market</th>
-                <th className="px-2 py-1.5 text-left font-medium">Line</th>
-                {books.map((b) => {
-                  const brand = brandById(b);
-                  return (
-                    <th key={b} className="px-2 py-1.5 text-right font-medium">
-                      {brand ? <BookmakerLogo brand={brand} size={16} /> : b}
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {markets.flatMap((m) =>
-                // The main line, and with it any rung Mybet prices: its ladder
-                // rarely lands on the main line, and it is the price being checked.
-                linesRows(m.market, allLines ? m.lines : m.lines.filter((l) => l.line === m.main || l.over.mybet != null), books),
+    <tbody>
+      <tr>
+        <td colSpan={books.length + 2} className="sticky top-14 z-20 border-b border-surface-border bg-surface p-0">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            className="sticky left-0 inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-slate-100"
+          >
+            {open ? <ChevronDown size={13} className="text-slate-500" /> : <ChevronRight size={13} className="text-slate-500" />}
+            {team && <TeamLogo name={team.name} size={18} country={team.country} logo={team.logo} />}
+            {player.name}
+            {player.points != null && (
+              <span className="font-normal text-[11px] text-slate-500">points line {player.points}</span>
+            )}
+          </button>
+        </td>
+      </tr>
+      {open && rows.map((row, i) => {
+        const field = Object.entries(row.prices).filter(([b]) => !OURS.has(b));
+        const best = field.reduce<[string, number] | null>((t, e) => (!t || e[1] > t[1] ? e : t), null);
+        const bestBrand = best ? brandById(best[0]) : undefined;
+        const cellBg = row.main ? `bg-surface-raised ${PICKEM_TINT}` : 'bg-surface-raised';
+        return (
+          <tr
+            key={row.key}
+            className={`border-b border-surface-border/50 hover:bg-white/[0.02] ${
+              row.start && i > 0 ? 'border-t border-surface-border' : ''
+            } ${row.main ? 'bg-emerald-500/[0.06]' : ''}`}
+          >
+            <td className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-slate-200 ${cellBg}`}>
+              <span className="flex items-baseline gap-2">
+                <span className="w-28 shrink-0 text-xs text-slate-400">{row.market ?? ''}</span>
+                {row.label}
+              </span>
+            </td>
+            <td className="border-l border-surface-border px-2 py-2 text-center">
+              {best ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 px-2 py-0.5">
+                  {bestBrand && <BookmakerLogo brand={bestBrand} size={16} />}
+                  <span className="font-semibold tabular-nums text-emerald-300">{fmt(best[1])}</span>
+                </span>
+              ) : (
+                <span className="text-slate-600">–</span>
               )}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+            </td>
+            {books.map((b) => {
+              const p = row.prices[b];
+              const isBest = p != null && best != null && !OURS.has(b) && p === best[1];
+              return (
+                <td
+                  key={b}
+                  className={`border-l border-surface-border px-1.5 py-2 text-center tabular-nums ${
+                    isBest
+                      ? 'bg-emerald-500/10 font-semibold text-emerald-300'
+                      : p != null
+                        ? OURS.has(b) ? 'bg-sky-500/[0.06] text-sky-200' : 'text-slate-300'
+                        : 'text-slate-700'
+                  }`}
+                >
+                  {p == null ? '–' : fmt(p)}
+                </td>
+              );
+            })}
+          </tr>
+        );
+      })}
+    </tbody>
   );
 }
 
 /**
- * Player props for one fixture, a card per player.
+ * Player props for one fixture, in the Markets tab's table, a block per player.
  *
  * Grouped by player because that is how the bets arrive — three legs on one
  * man across points, rebounds and assists — and a market-first grid would put
@@ -255,29 +246,51 @@ export function PropsPanel({
           </div>
         }
       />
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-3">
-        <p className="pt-3 text-[11px] text-slate-500">
-          {data.source === 'closing' ? 'Closing prices' : 'Current prices'} · {players.length} players ·{' '}
-          {data.count.toLocaleString()} prices from {data.books.length} books · best price in green
-        </p>
-        {players.map((p) => (
-          <PlayerCard
-            key={p.key}
-            player={p}
-            team={p.team === 'home' ? home : p.team === 'away' ? away : null}
-            books={data.books}
-            market={active}
-            allLines={allLines}
-            open={!shut.has(p.key)}
-            onToggle={() =>
-              setShut((s) => {
-                const n = new Set(s);
-                if (n.has(p.key)) n.delete(p.key); else n.add(p.key);
-                return n;
-              })
-            }
-          />
-        ))}
+      <p className="shrink-0 px-3 py-1.5 text-[11px] text-slate-500">
+        {data.source === 'closing' ? 'Closing prices' : 'Current prices'} · {players.length} players ·{' '}
+        {data.count.toLocaleString()} prices from {data.books.length} books
+      </p>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <table className="w-full border-separate border-spacing-0 text-sm">
+          <thead>
+            <tr className="h-14">
+              <th className="sticky left-0 top-0 z-40 border-b border-surface-border bg-surface-raised px-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+                Selection
+              </th>
+              <th className="sticky top-0 z-30 border-b border-l border-surface-border bg-surface-raised px-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+                Best
+              </th>
+              {data.books.map((b) => {
+                const brand = brandById(b);
+                return (
+                  <th key={b} className="sticky top-0 z-30 border-b border-l border-surface-border bg-surface-raised px-1.5">
+                    <div className="flex justify-center">
+                      {brand ? <BookmakerLogo brand={brand} /> : <span className="text-xs text-slate-500">{b}</span>}
+                    </div>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          {players.map((p) => (
+            <PlayerRows
+              key={p.key}
+              player={p}
+              team={p.team === 'home' ? home : p.team === 'away' ? away : null}
+              books={data.books}
+              market={active}
+              allLines={allLines}
+              open={!shut.has(p.key)}
+              onToggle={() =>
+                setShut((s) => {
+                  const n = new Set(s);
+                  if (n.has(p.key)) n.delete(p.key); else n.add(p.key);
+                  return n;
+                })
+              }
+            />
+          ))}
+        </table>
         {!players.length && <p className="p-6 text-center text-xs text-slate-500">No player matches.</p>}
       </div>
     </div>
