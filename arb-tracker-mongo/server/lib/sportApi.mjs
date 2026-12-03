@@ -612,6 +612,16 @@ export async function apiPropOdds(fixtureId, markets) {
   return (body.data ?? []).map(canonicalRow);
 }
 
+/**
+ * The stored closing prices for every player market on one fixture — what the
+ * books showed at the start. Five minutes: a close does not move.
+ */
+export async function apiPropClose(fixtureId) {
+  if (!fixtureId) return [];
+  const body = await cachedDrain(`propclose:${fixtureId}`, () => call('prop-odds', { id: fixtureId, sp: '1' }), 5 * 60_000);
+  return (body.data ?? []).map(canonicalRow);
+}
+
 const FUTURES_TTL_MS = 5 * 60_000;
 const FUTURE_ODDS_TTL_MS = 60_000;
 

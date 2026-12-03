@@ -25,6 +25,7 @@ import { EventTabs, SubTabs, type EventTab, type SubTab } from './EventTabs';
 import { EventStatsPanel } from './EventStatsPanel';
 import { EventDetailsPanel } from './EventDetailsPanel';
 import { BetsPanel } from './BetsPanel';
+import { PropsPanel } from './PropsPanel';
 import { useCapabilities } from '../lib/capabilitiesContext';
 import { useParam } from '../lib/urlState';
 
@@ -240,6 +241,8 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
 
   const tabs = [
     { key: 'markets' as const, label: 'Markets', badge: markets.length || null },
+    // NBA only: the props collectors keep that league and no other.
+    ...(event.league?.name === 'NBA' && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
     ...(caps.bets ? [{ key: 'bets' as const, label: 'Bets' }] : []),
     ...(caps.mapping ? [{ key: 'details' as const, label: 'Details' }] : []),
     /*
@@ -401,6 +404,17 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
       />
 
       {tab === 'stats' && <EventStatsPanel fixtureId={event.id} event={event} />}
+
+      {tab === 'props' && (
+        <div
+          role="tabpanel"
+          id="panel-props"
+          aria-labelledby="tab-props"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <PropsPanel fixtureId={event.id} closed={event.status !== 'upcoming'} />
+        </div>
+      )}
 
       {tab === 'bets' && (
         <div

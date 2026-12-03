@@ -253,6 +253,33 @@ export interface PlayerStats {
 export const fetchPlayerStats = (fixtureId: string): Promise<PlayerStats> =>
   apiGet<PlayerStats>(`/api/player-stats?fixture=${encodeURIComponent(fixtureId)}`);
 
+export interface PropLine {
+  line: number | null;
+  /** Book id -> price. Over, or Yes on a double or triple double. */
+  over: Record<string, number>;
+  under: Record<string, number>;
+}
+export interface PropPlayer {
+  key: string;
+  name: string;
+  n: number;
+  /** The player's main points line, which is also what orders the list. */
+  points: number | null;
+  markets: { market: string; main: number | null; lines: PropLine[] }[];
+}
+export interface FixtureProps {
+  fixture: string | null;
+  source: 'live' | 'closing' | 'none';
+  books: string[];
+  markets: string[];
+  count: number;
+  players: PropPlayer[];
+}
+
+/** Player props for one fixture, grouped by player. `closed` once it has started. */
+export const fetchProps = (fixtureId: string, closed: boolean): Promise<FixtureProps> =>
+  apiGet<FixtureProps>(`/api/props?fixture=${encodeURIComponent(fixtureId)}${closed ? '&closed=1' : ''}`);
+
 /** Best (highest) H2H decimal price for each side of a fixture. */
 export interface H2HPrices {
   home: number | null;

@@ -18,6 +18,7 @@ import { marketMovers } from './movers.mjs';
 import { delayedSettlements, lateBets } from './exposure.mjs';
 import { apiHealth } from './sportApi.mjs';
 import { betsForFixture } from './bets.mjs';
+import { propsForFixture } from './props.mjs';
 import {
   addTabCompetition, clearTournamentMapping, saveTabMapping, saveTournamentMapping,
   saveTournamentMappings, tabMapping, tournamentMapping,
@@ -190,6 +191,16 @@ const ROUTES = {
    * not change, so this is cached for the same five minutes as the rest of the
    * fixture reads rather than anything cleverer.
    */
+  /*
+   * The props tab: every player market on one fixture, grouped by player.
+   * Live prices before the start, the stored closing prices after it.
+   */
+  'GET /api/props': (url) => {
+    const id = url.searchParams.get('fixture') ?? '';
+    if (!id) return { fixture: null, source: 'none', books: [], markets: [], count: 0, players: [] };
+    const closed = url.searchParams.get('closed') === '1';
+    return cached(`props:${id}:${closed ? 1 : 0}`, closed ? 5 * 60_000 : 30_000, () => propsForFixture(id, { closed }));
+  },
   'GET /api/player-stats': (url) => {
     const id = url.searchParams.get('fixture') ?? '';
     if (!id) return { configured: true, sport: null, teams: [], updatedAt: null };
@@ -493,6 +504,7 @@ const BOARD_ONLY = [
   'GET /api/odds',
   // The event page's own tabs.
   'GET /api/player-stats',
+  'GET /api/props',
   'GET /api/bets',
   // The rail's search box, the reference tables the page renders from, and
   // the health probe.
