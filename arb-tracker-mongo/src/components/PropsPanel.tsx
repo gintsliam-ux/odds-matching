@@ -32,7 +32,7 @@ const PICKEM_TINT = 'bg-[linear-gradient(rgba(16,185,129,0.06),rgba(16,185,129,0
 export interface PropTeam { name: string; logo?: string | null; country?: string | null }
 
 /** Our own column: beside the field, never the "best" it is compared with. */
-const OURS = new Set(['mybet']);
+const OURS = new Set(['mybet', 'swiftbet']);
 
 interface Row { key: string; title: string; market: string | null; label: string; prices: Record<string, number>; main: boolean; start: boolean }
 
@@ -45,7 +45,7 @@ function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[
     let first = true;
     // The main line, and with it any rung Mybet prices: its ladder rarely
     // lands on the main line, and it is the price being checked.
-    for (const l of allLines ? m.lines : m.lines.filter((x) => x.line === m.main || x.over.mybet != null)) {
+    for (const l of allLines ? m.lines : m.lines.filter((x) => x.line === m.main || x.over.mybet != null || x.over.swiftbet != null || x.under.swiftbet != null)) {
       for (const side of ['over', 'under'] as const) {
         if (!Object.keys(l[side]).length) continue;
         rows.push({

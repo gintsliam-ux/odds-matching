@@ -1,5 +1,5 @@
 import { apiPropOdds, apiPropClose } from './sportApi.mjs';
-import { betsConfigured, mybetDb } from './betsMongo.mjs';
+import { betsConfigured, mybetDb, betsDb } from './betsMongo.mjs';
 import { coll } from './mongo.mjs';
 import { playerStats } from './queries.mjs';
 
@@ -60,6 +60,70 @@ async function mybetPropRows(fixtureId) {
           side: role.endsWith('_HOME') ? 'home' : role.endsWith('_AWAY') ? 'away' : null,
           price: Number(x.products?.FixedWin?.price),
         });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/*
+ * Swiftbet's player markets, from its own events feed (gutsy.events).
+ *
+ * Two shapes a stat. The ladder is one market a player — "points - Davion
+ * Mitchell" — whose selections carry the rung ("Davion Mitchell 10+ Points",
+ * or a bare "Davion Mitchell 15+" on the combined stats); the over/under is a
+ * market a line — "points over/under - Davion Mitchell 14.5" — with "… - Over
+ * 14.5" and "… - Under 14.5". A double or triple double is one selection, the
+ * player. The event also lists each side's players, which gives the team.
+ */
+const SWIFT_STAT = {
+  'points': 'Player Points', 'rebounds': 'Player Rebounds', 'assists': 'Player Assists',
+  'three pointers': 'Player Made Threes', 'steals': 'Player Steals', 'blocks': 'Player Blocks',
+  'points + assists + rebounds': 'Player Points + Rebounds + Assists',
+  'points + rebounds': 'Player Points + Rebounds', 'points + assists': 'Player Points + Assists',
+  'assists + rebounds': 'Player Rebounds + Assists', 'blocks + steals': 'Player Steals + Blocks',
+  'double double': 'Player Double Double', 'triple double': 'Player Triple Double',
+};
+async function swiftPropRows(fixtureId) {
+  if (!betsConfigured) return [];
+  try {
+    const link = await (await coll('eventMapping')).findOne({ optic_fixture_id: fixtureId, provider: 'swift', gutsy_event_id: { $ne: null } });
+    const db = link && (await betsDb());
+    if (!db) return [];
+    const ev = await db.collection('events').findOne(
+      { _id: String(link.gutsy_event_id) },
+      { projection: { 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1 } },
+    );
+    if (!ev) return [];
+    const sideOf = new Map();
+    for (const t of ev.teams ?? []) {
+      const side = /^home$/i.test(t.team_position ?? '') ? 'home' : /^away$/i.test(t.team_position ?? '') ? 'away' : null;
+      if (side) for (const p of t.players ?? []) if (p?.name) sideOf.set(nameKey(p.name), side);
+    }
+    const out = [];
+    for (const m of ev.markets ?? []) {
+      if (m.status && !/^open$/i.test(m.status)) continue;
+      const name = String(m.name ?? '');
+      let x = name.match(/^(.+?) over\/under - (.+?) (\d+(?:\.\d+)?)$/i);
+      if (x) {
+        const market = SWIFT_STAT[x[1].toLowerCase()];
+        if (!market) continue;
+        for (const sel of m.selections ?? []) {
+          const o = String(sel.name ?? '').match(/ - (Over|Under) (\d+(?:\.\d+)?)$/i);
+          if (o) out.push({ market, line: Number(o[2]), name: x[2], side: sideOf.get(nameKey(x[2])) ?? null, under: /under/i.test(o[1]), price: Number(sel.odds) });
+        }
+        continue;
+      }
+      x = name.match(/^(.+?) - (.+)$/);
+      const market = x && SWIFT_STAT[x[1].toLowerCase()];
+      if (!market) continue;
+      const yesNo = market === 'Player Double Double' || market === 'Player Triple Double';
+      for (const sel of m.selections ?? []) {
+        const rung = String(sel.name ?? '').match(/ (\d+)\+(?: [A-Za-z ]+)?$/);
+        if (!yesNo && !rung) continue;
+        out.push({ market, line: yesNo ? 0.5 : Number(rung[1]) - 0.5, name: x[2], side: sideOf.get(nameKey(x[2])) ?? null, under: false, price: Number(sel.odds) });
       }
     }
     return out;
@@ -144,7 +208,7 @@ export async function propHistory(fixtureId, player, { closed = false } = {}) {
 }
 
 export async function propsForFixture(fixtureId, { closed = false } = {}) {
-  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId)]);
+  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId), closed ? [] : swiftPropRows(fixtureId)]);
   const { rows, source } = await propRows(fixtureId, closed);
 
   const players = new Map();
@@ -172,7 +236,25 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
 
   // Mybet beside them, on the players the books already list. Its roles are
   // also the one place a player's team is stated before the game is played.
-  const [mybet, sides] = await extras;
+  const [mybet, sides, swift] = await extras;
+  // Swiftbet the same way, both sides of its over/unders. Its event stops
+  // carrying markets once the game starts, so it is a pre-start column.
+  let swiftN = 0;
+  for (const r of swift) {
+    const pk = nameKey(r.name);
+    if (!pk) continue;
+    if (r.side && !sides.has(pk)) sides.set(pk, r.side);
+    if (!(r.price > 1)) continue;
+    const pl = players.get(pk) ?? { key: pk, name: r.name, names: new Map([[r.name, 1]]), markets: new Map(), n: 0 };
+    players.set(pk, pl);
+    const mk = pl.markets.get(r.market) ?? new Map();
+    pl.markets.set(r.market, mk);
+    const ln = mk.get(r.line) ?? { line: r.line, over: {}, under: {} };
+    mk.set(r.line, ln);
+    (r.under ? ln.under : ln.over).swiftbet = r.price;
+    pl.n++;
+    swiftN++;
+  }
   let mybetN = 0;
   for (const r of mybet) {
     const pk = nameKey(r.name);
@@ -207,7 +289,7 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
           const two = Object.keys(l.over).filter((b) => l.under[b] != null).length;
           const overs = Object.values(l.over);
           const mid = overs.length ? overs.reduce((t, x) => t + x, 0) / overs.length : 99;
-          const score = two * 100 + Object.keys(l.over).filter((b) => b !== 'mybet').length - Math.abs(mid - 1.9);
+          const score = two * 100 + Object.keys(l.over).filter((b) => b !== 'mybet' && b !== 'swiftbet').length - Math.abs(mid - 1.9);
           if (score > best) { best = score; main = l; }
         }
         return { market, main: main?.line ?? null, lines };
@@ -223,10 +305,11 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     fixture: fixtureId,
     source: out.length ? source : 'none',
     // Ours first, then the field by how much of the game each prices.
-    books: [...(mybetN ? ['mybet'] : []), ...[...books.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b)],
+    books: [...(swiftN ? ['swiftbet'] : []), ...(mybetN ? ['mybet'] : []), ...[...books.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b)],
     mybet: mybetN,
+    swiftbet: swiftN,
     markets: PROP_TAB_MARKETS.filter((m) => out.some((p) => p.markets.some((x) => x.market === m))),
-    count: rows.length + mybetN,
+    count: rows.length + mybetN + swiftN,
     players: out,
   };
 }
