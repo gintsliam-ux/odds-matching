@@ -112,7 +112,7 @@ function PlayerRows({
           >
             <td className={`sticky left-0 z-10 whitespace-nowrap px-3 py-2 text-slate-200 ${cellBg}`}>
               <span className="flex items-baseline gap-2">
-                <span className="w-28 shrink-0 text-xs text-slate-400">{row.market ?? ''}</span>
+                <span className="w-48 shrink-0 whitespace-nowrap text-xs text-slate-400">{row.market ?? ''}</span>
                 {row.label}
               </span>
             </td>
