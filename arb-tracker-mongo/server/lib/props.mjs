@@ -20,7 +20,33 @@ const PER_CALL = 8;
 const bookId = (b) => String(b ?? '').toLowerCase().replace(/\s*\(australia\)\s*/, '').replace(/[^a-z0-9]+/g, '');
 // Books spell a player differently — "P.J. Washington", "PJ Washington".
 // and one book's "Jr." is another's nothing.
-const nameKey = (n) => String(n ?? '').toLowerCase().replace(/[._\s]+(jr|sr|ii|iii|iv)\.?$/, '').replace(/[^a-z]/g, '');
+const nameKey = (n) => String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[._\s]+(jr|sr|ii|iii|iv)\.?$/, '').replace(/[^a-z]/g, '');
+/*
+ * A brand's spelling of a player onto the one the books use. Swiftbet shortens
+ * the first name on some markets ("K. Thompson" for Klay Thompson) and Mybet
+ * writes some in full where the books do not ("Nicolas Claxton" for Nic
+ * Claxton), and either became a second player on the tab with only our price
+ * on it. The surname has to match whole and one first name has to begin the
+ * other; two players that fit ("J. Smith" in a game with Jalen and Josh) are
+ * left alone rather than guessed.
+ */
+const nameParts = (n) => {
+  const t = String(n ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[._\s]+(jr|sr|ii|iii|iv)\.?$/, '').replace(/[^a-z\s-]/g, '').trim().split(/\s+/).filter(Boolean);
+  return t.length < 2 ? null : { first: t[0], last: t.slice(1).join('') };
+};
+function playerKeyFor(name, players) {
+  const pk = nameKey(name);
+  if (!pk || players.has(pk)) return pk;
+  const want = nameParts(name);
+  if (!want) return pk;
+  const hits = [];
+  for (const pl of players.values()) {
+    const have = nameParts(pl.name);
+    if (have && have.last === want.last && (have.first.startsWith(want.first) || want.first.startsWith(have.first))) hits.push(pl.key);
+  }
+  return hits.length === 1 ? hits[0] : pk;
+}
 const playerKey = (r) => nameKey(r.normalized_selection || r.selection);
 
 /*
@@ -241,7 +267,7 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
   // carrying markets once the game starts, so it is a pre-start column.
   let swiftN = 0;
   for (const r of swift) {
-    const pk = nameKey(r.name);
+    const pk = playerKeyFor(r.name, players);
     if (!pk) continue;
     if (r.side && !sides.has(pk)) sides.set(pk, r.side);
     if (!(r.price > 1)) continue;
@@ -257,7 +283,7 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
   }
   let mybetN = 0;
   for (const r of mybet) {
-    const pk = nameKey(r.name);
+    const pk = playerKeyFor(r.name, players);
     if (!pk) continue;
     if (r.side && !sides.has(pk)) sides.set(pk, r.side);
     if (!(r.price > 1)) continue;
