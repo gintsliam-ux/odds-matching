@@ -412,7 +412,12 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
           aria-labelledby="tab-props"
           className="flex min-h-0 flex-1 flex-col"
         >
-          <PropsPanel fixtureId={event.id} closed={event.status !== 'upcoming'} />
+          <PropsPanel
+            fixtureId={event.id}
+            closed={event.status !== 'upcoming'}
+            home={{ name: home, logo: event.homeLogo, country: event.homeCountry }}
+            away={{ name: away, logo: event.awayLogo, country: event.awayCountry }}
+          />
         </div>
       )}
 

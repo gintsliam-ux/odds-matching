@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Search, UserRound } from 'lucide-react';
 import { fetchProps, type FixtureProps, type PropLine, type PropPlayer } from '../lib/db';
 import { brandById } from '../lib/markets';
 import { BookmakerLogo } from './BookmakerLogo';
+import { TeamLogo } from './TeamLogo';
 import { PanelNotice, SubTabs, type SubTab } from './EventTabs';
 import { RowsSkeleton } from './Skeleton';
 import { useParam } from '../lib/urlState';
@@ -23,6 +24,8 @@ const pill = (m: string) => PILL[m] ?? shortMarket(m);
 const YES_NO = /Double Double|Triple Double/;
 
 const fmt = (p: number) => (p >= 10 ? p.toFixed(1) : p.toFixed(2));
+
+export interface PropTeam { name: string; logo?: string | null; country?: string | null }
 
 /** One side of one line: the label, then a price under each book. */
 function SideRow({
@@ -92,9 +95,10 @@ function linesRows(market: string, lines: PropLine[], books: string[]) {
 }
 
 function PlayerCard({
-  player, books, market, allLines, open, onToggle,
+  player, team, books, market, allLines, open, onToggle,
 }: {
   player: PropPlayer;
+  team: PropTeam | null;
   books: string[];
   market: string;
   allLines: boolean;
@@ -112,6 +116,7 @@ function PlayerCard({
         className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]"
       >
         {open ? <ChevronDown size={14} className="text-slate-500" /> : <ChevronRight size={14} className="text-slate-500" />}
+        {team && <TeamLogo name={team.name} size={18} country={team.country} logo={team.logo} />}
         <span className="text-sm font-semibold text-slate-100">{player.name}</span>
         <span className="text-[11px] text-slate-500">
           {markets.length} {markets.length === 1 ? 'market' : 'markets'}
@@ -137,7 +142,9 @@ function PlayerCard({
             </thead>
             <tbody>
               {markets.flatMap((m) =>
-                linesRows(m.market, allLines ? m.lines : m.lines.filter((l) => l.line === m.main), books),
+                // The main line, and with it any rung Mybet prices: its ladder
+                // rarely lands on the main line, and it is the price being checked.
+                linesRows(m.market, allLines ? m.lines : m.lines.filter((l) => l.line === m.main || l.over.mybet != null), books),
               )}
             </tbody>
           </table>
@@ -156,7 +163,14 @@ function PlayerCard({
  * default; the ladders either side are a toggle, since a full game is seven
  * to nine thousand prices.
  */
-export function PropsPanel({ fixtureId, closed }: { fixtureId: string; closed: boolean }) {
+export function PropsPanel({
+  fixtureId, closed, home, away,
+}: {
+  fixtureId: string;
+  closed: boolean;
+  home: PropTeam;
+  away: PropTeam;
+}) {
   const [data, setData] = useState<FixtureProps | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [market, setMarket] = useParam('prop', 'all');
@@ -244,6 +258,7 @@ export function PropsPanel({ fixtureId, closed }: { fixtureId: string; closed: b
           <PlayerCard
             key={p.key}
             player={p}
+            team={p.team === 'home' ? home : p.team === 'away' ? away : null}
             books={data.books}
             market={active}
             allLines={allLines}

@@ -1,4 +1,7 @@
 import { apiPropOdds, apiPropClose } from './sportApi.mjs';
+import { betsConfigured, mybetDb } from './betsMongo.mjs';
+import { coll } from './mongo.mjs';
+import { playerStats } from './queries.mjs';
 
 /*
  * The markets the brands take bets on, in the order the tab lists them. The
@@ -16,7 +19,67 @@ const PER_CALL = 8;
 
 const bookId = (b) => String(b ?? '').toLowerCase().replace(/\s*\(australia\)\s*/, '').replace(/[^a-z0-9]+/g, '');
 // Books spell a player differently — "P.J. Washington", "PJ Washington".
-const playerKey = (r) => String(r.normalized_selection || r.selection || '').toLowerCase().replace(/[^a-z]/g, '');
+// and one book's "Jr." is another's nothing.
+const nameKey = (n) => String(n ?? '').toLowerCase().replace(/[._\s]+(jr|sr|ii|iii|iv)\.?$/, '').replace(/[^a-z]/g, '');
+const playerKey = (r) => nameKey(r.normalized_selection || r.selection);
+
+/*
+ * Mybet's player markets, read from its own market book.
+ *
+ * One market per rung — "Player to Score 20+ Points" — but the feed strips the
+ * number out of the name ("Player to Make + Assists"), so the rung is read off
+ * the display order instead, which is fixed: points run 1010, 1015 … for 10+,
+ * 15+ …; rebounds 1102, 1104 … and assists 1202, 1204 … for 2+, 4+ …. Checked
+ * against the bets, whose descriptions do carry the number: points are bet at
+ * 10 to 35 in fives, rebounds at 2 to 10 and assists at 2 to 8 in twos.
+ */
+const MYBET_PROP = {
+  'players-target-points': { market: 'Player Points', base: 1010, first: 10, max: 60 },
+  'players-target-rebounds': { market: 'Player Rebounds', base: 1102, first: 2, max: 20 },
+  'players-target-assists': { market: 'Player Assists', base: 1202, first: 2, max: 20 },
+};
+async function mybetPropRows(fixtureId) {
+  if (!betsConfigured) return [];
+  try {
+    const link = await (await coll('eventMapping')).findOne({ optic_fixture_id: fixtureId, provider: 'mybet', gutsy_event_id: { $ne: null } });
+    const db = link && (await mybetDb());
+    if (!db) return [];
+    const docs = await db.collection('markets')
+      .find({ generationwebEventId: String(link.gutsy_event_id), market_type_code: { $in: Object.keys(MYBET_PROP) } })
+      .project({ _id: 0, market_type_code: 1, display_order: 1, 'selections.name': 1, 'selections.role': 1, 'selections.products.FixedWin.price': 1 })
+      .toArray();
+    const out = [];
+    for (const d of docs) {
+      const def = MYBET_PROP[d.market_type_code];
+      const rung = def.first + (Number(d.display_order) - def.base);
+      if (!Number.isInteger(rung) || rung < def.first || rung > def.max) continue;
+      for (const x of d.selections ?? []) {
+        const role = String(x.role ?? '');
+        out.push({
+          market: def.market, line: rung - 0.5, name: x.name,
+          side: role.endsWith('_HOME') ? 'home' : role.endsWith('_AWAY') ? 'away' : null,
+          price: Number(x.products?.FixedWin?.price),
+        });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Which team each player is on, from the box score. Empty before the start. */
+async function boxScoreSides(fixtureId) {
+  const sides = new Map();
+  try {
+    const ps = await playerStats(fixtureId);
+    for (const t of ps?.teams ?? []) {
+      if (t.side !== 'home' && t.side !== 'away') continue;
+      for (const p of t.players) if (p.player) sides.set(nameKey(p.player), t.side);
+    }
+  } catch { /* no box score, no sides from it */ }
+  return sides;
+}
 const price = (r) => {
   const p = Number(r.current_price ?? r.close_price);
   return p > 1 ? p : null;
@@ -33,6 +96,7 @@ const price = (r) => {
 export async function propsForFixture(fixtureId, { closed = false } = {}) {
   let rows = [];
   let source = 'live';
+  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId)]);
   if (closed) {
     rows = await apiPropClose(fixtureId);
     source = 'closing';
@@ -66,6 +130,26 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     books.set(book, (books.get(book) ?? 0) + 1);
   }
 
+  // Mybet beside them, on the players the books already list. Its roles are
+  // also the one place a player's team is stated before the game is played.
+  const [mybet, sides] = await extras;
+  let mybetN = 0;
+  for (const r of mybet) {
+    const pk = nameKey(r.name);
+    if (!pk) continue;
+    if (r.side && !sides.has(pk)) sides.set(pk, r.side);
+    if (!(r.price > 1)) continue;
+    const pl = players.get(pk) ?? { key: pk, name: r.name, names: new Map([[r.name, 1]]), markets: new Map(), n: 0 };
+    players.set(pk, pl);
+    const mk = pl.markets.get(r.market) ?? new Map();
+    pl.markets.set(r.market, mk);
+    const ln = mk.get(r.line) ?? { line: r.line, over: {}, under: {} };
+    mk.set(r.line, ln);
+    ln.over.mybet = r.price;
+    pl.n++;
+    mybetN++;
+  }
+
   const out = [];
   for (const pl of players.values()) {
     const markets = [...pl.markets.entries()]
@@ -83,14 +167,14 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
           const two = Object.keys(l.over).filter((b) => l.under[b] != null).length;
           const overs = Object.values(l.over);
           const mid = overs.length ? overs.reduce((t, x) => t + x, 0) / overs.length : 99;
-          const score = two * 100 + Object.keys(l.over).length - Math.abs(mid - 1.9);
+          const score = two * 100 + Object.keys(l.over).filter((b) => b !== 'mybet').length - Math.abs(mid - 1.9);
           if (score > best) { best = score; main = l; }
         }
         return { market, main: main?.line ?? null, lines };
       });
     const name = [...pl.names.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const points = markets.find((m) => m.market === 'Player Points')?.main ?? null;
-    out.push({ key: pl.key, name, n: pl.n, points, markets });
+    out.push({ key: pl.key, name, team: sides.get(pl.key) ?? null, n: pl.n, points, markets });
   }
   // Biggest scorers first: the players a game's bets are mostly on.
   out.sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || String(a.name).localeCompare(String(b.name)));
@@ -98,9 +182,11 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
   return {
     fixture: fixtureId,
     source: out.length ? source : 'none',
-    books: [...books.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b),
+    // Ours first, then the field by how much of the game each prices.
+    books: [...(mybetN ? ['mybet'] : []), ...[...books.entries()].sort((a, b) => b[1] - a[1]).map(([b]) => b)],
+    mybet: mybetN,
     markets: PROP_TAB_MARKETS.filter((m) => out.some((p) => p.markets.some((x) => x.market === m))),
-    count: rows.length,
+    count: rows.length + mybetN,
     players: out,
   };
 }

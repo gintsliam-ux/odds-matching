@@ -262,6 +262,8 @@ export interface PropLine {
 export interface PropPlayer {
   key: string;
   name: string;
+  /** Which side he plays for, where a box score or Mybet's book says. */
+  team: 'home' | 'away' | null;
   n: number;
   /** The player's main points line, which is also what orders the list. */
   points: number | null;
