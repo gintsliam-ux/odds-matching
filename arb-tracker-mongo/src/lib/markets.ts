@@ -497,6 +497,18 @@ const GRIDIRON_MARKETS: MarketDef[] = [
   D('1q_spread', '1st Quarter — Line', 'spread'),
   D('1q_total', '1st Quarter — Total Points', 'total'),
   D('1q_btts', '1st Quarter — Both Teams to Score', 'flat'),
+  D('2q_moneyline', '2nd Quarter — Head to Head', 'h2h'),
+  D('2q_moneyline_3way', '2nd Quarter — Head to Head — 3-Way', 'h2h'),
+  D('2q_spread', '2nd Quarter — Line', 'spread'),
+  D('2q_total', '2nd Quarter — Total Points', 'total'),
+  D('3q_moneyline', '3rd Quarter — Head to Head', 'h2h'),
+  D('3q_moneyline_3way', '3rd Quarter — Head to Head — 3-Way', 'h2h'),
+  D('3q_spread', '3rd Quarter — Line', 'spread'),
+  D('3q_total', '3rd Quarter — Total Points', 'total'),
+  D('4q_moneyline', '4th Quarter — Head to Head', 'h2h'),
+  D('4q_moneyline_3way', '4th Quarter — Head to Head — 3-Way', 'h2h'),
+  D('4q_spread', '4th Quarter — Line', 'spread'),
+  D('4q_total', '4th Quarter — Total Points', 'total'),
 ];
 
 const BASKETBALL_MARKETS: MarketDef[] = GRIDIRON_MARKETS;
@@ -634,6 +646,9 @@ const PERIOD_LABELS: [string, string][] = [
   ['', ''],
   ['1h_', '1st Half — '],
   ['1q_', '1st Quarter — '],
+  ['2q_', '2nd Quarter — '],
+  ['3q_', '3rd Quarter — '],
+  ['4q_', '4th Quarter — '],
   ['1p_', '1st Period — '],
 ];
 const SIDE_MARKETS: MarketDef[] = [

@@ -550,7 +550,8 @@ const MYBET_MARKET = {
 function periodPrefix(segment) {
   const seg = String(segment ?? '').trim();
   if (!seg || seg === 'regulation_time') return '';
-  if (/\/quarter_1$/.test(seg)) return '1q_';
+  const q = seg.match(/\/quarter_([1-4])$/);
+  if (q) return `${q[1]}q_`;
   if (/\/period_1$/.test(seg)) return '1p_';
   if (/\/innings_1$/.test(seg)) return '1inn_';
   if (/\/set_1$/.test(seg)) return '1s_';
