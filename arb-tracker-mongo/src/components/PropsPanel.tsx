@@ -31,7 +31,7 @@ const PICKEM_TINT = 'bg-[linear-gradient(rgba(16,185,129,0.06),rgba(16,185,129,0
 
 export interface PropTeam { name: string; logo?: string | null; country?: string | null }
 
-/** Our own column: beside the field, never the "best" it is compared with. */
+/** Our own columns: tinted, and first in the row. */
 const OURS = new Set(['mybet', 'swiftbet']);
 
 interface Row { key: string; title: string; market: string | null; label: string; prices: Record<string, number>; main: boolean; start: boolean }
@@ -190,6 +190,7 @@ export function PropsPanel({
   const [error, setError] = useState<string | null>(null);
   const [market, setMarket] = useParam('prop', 'all');
   const [lines, setLines] = useParam('lines', 'main');
+  const [side, setSide] = useParam('team', 'all');
   const [query, setQuery] = useState('');
   const [shut, setShut] = useState<Set<string>>(new Set());
   // Price history per player, fetched the first time his block is pointed at.
@@ -229,9 +230,12 @@ export function PropsPanel({
   const players = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data?.players ?? []).filter(
-      (p) => (!q || p.name.toLowerCase().includes(q)) && (active === 'all' || p.markets.some((m) => m.market === active)),
+      (p) => (!q || p.name.toLowerCase().includes(q))
+        && (active === 'all' || p.markets.some((m) => m.market === active))
+        // One team's players. A player whose team is not known yet is under All only.
+        && (side === 'all' || p.team === side),
     );
-  }, [data, query, active]);
+  }, [data, query, active, side]);
 
   if (error && !data) return <PanelNotice icon={UserRound} title="Player props could not be loaded">{error}</PanelNotice>;
   if (!data) return <div className="p-3"><RowsSkeleton rows={10} /></div>;
@@ -288,7 +292,36 @@ export function PropsPanel({
           <thead>
             <tr className="h-14">
               <th className="sticky left-0 top-0 z-40 border-b border-surface-border bg-surface-raised px-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-                Selection
+                <span className="flex items-center gap-2">
+                  Selection
+                  <span className="flex items-center gap-1 normal-case tracking-normal">
+                    <button
+                      type="button"
+                      onClick={() => setSide('all')}
+                      aria-pressed={side === 'all'}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                        side === 'all' ? 'bg-emerald-500/15 text-emerald-300' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+                      }`}
+                    >
+                      All
+                    </button>
+                    {([['home', home], ['away', away]] as const).map(([k, t]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setSide(side === k ? 'all' : k)}
+                        aria-pressed={side === k}
+                        aria-label={`${t.name} players only`}
+                        title={`${t.name} players only`}
+                        className={`flex items-center rounded-full p-1 transition ${
+                          side === k ? 'bg-emerald-500/15 ring-1 ring-emerald-400/50' : 'opacity-60 hover:bg-white/5 hover:opacity-100'
+                        }`}
+                      >
+                        <TeamLogo name={t.name} size={20} country={t.country} logo={t.logo} />
+                      </button>
+                    ))}
+                  </span>
+                </span>
               </th>
               <th className="sticky top-0 z-30 border-b border-l border-surface-border bg-surface-raised px-2 text-xs font-medium uppercase tracking-wide text-slate-500">
                 Best
