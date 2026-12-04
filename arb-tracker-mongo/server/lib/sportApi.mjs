@@ -934,3 +934,20 @@ export async function apiHealth() {
     return false;
   }
 }
+
+/**
+ * The top of the market on every two- or three-way selection of up to eighty
+ * fixtures in one call (`/best-prices`): best pre-match price, whose it is,
+ * the next best, the median and the number of books. The arb tracker reads a
+ * couple of hundred fixtures at a time, and a /fixture-odds call a fixture is
+ * a thousand rows each to find one number.
+ */
+export async function apiBestPrices(fixtureIds) {
+  const out = [];
+  for (let i = 0; i < fixtureIds.length; i += 80) {
+    const ids = fixtureIds.slice(i, i + 80);
+    const body = await call('best-prices', { ids: ids.join(',') });
+    for (const r of body.data ?? []) out.push({ ...r, book: canonicalBook(r.book) });
+  }
+  return out;
+}

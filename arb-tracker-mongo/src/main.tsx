@@ -55,6 +55,7 @@ window.addEventListener('vite:preloadError', (event) => {
 
 const TickerPage = page(() => import('./pages/TickerPage'));
 const MoversPage = page(() => import('./pages/MoversPage'));
+const ArbTrackerPage = page(() => import('./pages/ArbTrackerPage'));
 const MappingPage = page(() => import('./pages/MappingPage'));
 import { CapabilitiesProvider } from './lib/capabilities';
 const UsersPage = page(() => import('./pages/UsersPage'));
@@ -144,6 +145,7 @@ createRoot(document.getElementById('root')!).render(
         </Route>
         {/* Full-width: the mapping table has no use for the event rail. */}
         <Route path="/movers" element={<DeskOnly><MoversPage /></DeskOnly>} />
+        <Route path="/arbs" element={<DeskOnly><ArbTrackerPage /></DeskOnly>} />
         <Route path="/ticker" element={<NotSupport><TickerPage /></NotSupport>} />
         {/*
           * /prices and /search are gone. That page existed because `trading`

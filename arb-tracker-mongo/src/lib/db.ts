@@ -693,6 +693,40 @@ export const FULL_CAPABILITIES: Capabilities = {
 export const fetchCapabilities = (): Promise<Capabilities> =>
   apiGet<Capabilities>('/api/capabilities');
 
+/* -------------------------------------------------------------- arb tracker */
+
+/** One selection where Swiftbet or Mybet is bigger than every other book. */
+export interface ArbRow {
+  fixtureId: string;
+  event: string;
+  sport: string;
+  league: string | null;
+  startsAt: string;
+  kind: 'market' | 'prop';
+  brand: 'swiftbet' | 'mybet';
+  /** The market id for a game market; null for a prop, which carries `market`. */
+  marketId: string | null;
+  market: string | null;
+  selection: string | null;
+  line: number | null;
+  price: number;
+  best: number;
+  bestBook: string;
+  next: number | null;
+  median: number;
+  books: number;
+  /** Percent our price is over the best other book's. */
+  edge: number;
+}
+export interface ArbTracker {
+  generatedAt: string;
+  hours: number;
+  minBooks: number;
+  counts: { fixtures: number; mapped: number; rows: number };
+  rows: ArbRow[];
+}
+export const fetchArbs = (hours: number): Promise<ArbTracker> => apiGet<ArbTracker>(`/api/arbs?hours=${hours}`);
+
 /* ------------------------------------------------------------------ movers */
 
 /** One book's price on a mover, and how far that book itself moved. */

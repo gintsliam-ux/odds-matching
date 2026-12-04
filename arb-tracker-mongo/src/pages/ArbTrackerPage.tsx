@@ -1,0 +1,276 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, Scale } from 'lucide-react';
+import { RowsSkeleton } from '../components/Skeleton';
+import { SignOut } from '../components/SignOut';
+import { BookmakerLogo } from '../components/BookmakerLogo';
+import { useNumParam, useParam } from '../lib/urlState';
+import { fetchArbs, type ArbRow, type ArbTracker } from '../lib/db';
+import { brandById } from '../lib/markets';
+import { marketLabel } from '../lib/marketLabel';
+import { eventSlug } from '../lib/routing';
+
+/**
+ * Where one of our own books is the top price.
+ *
+ * Each row is a selection Swiftbet or Mybet prices bigger than every other
+ * book that prices the same market, line and side — the price someone
+ * shopping the market would take from us. The biggest gaps lead.
+ *
+ * The answer comes whole for a time window and is narrowed here, so the
+ * brand, kind and threshold toggles are instant.
+ */
+
+const BRANDS = [
+  { key: 'all', label: 'All' },
+  { key: 'swiftbet', label: 'Swiftbet' },
+  { key: 'mybet', label: 'Mybet' },
+];
+const KINDS = [
+  { key: 'all', label: 'All' },
+  { key: 'market', label: 'Markets' },
+  { key: 'prop', label: 'Props' },
+];
+const HOURS = [6, 12, 24, 48];
+/* Percent our price is over the next best. */
+const EDGES = [0, 1, 2, 5, 10];
+/* The long alternate lines are where the gaps are widest and matter least. */
+const PRICES = [
+  { key: 0, label: 'Any price' },
+  { key: 3, label: '≤ 3.00' },
+  { key: 5, label: '≤ 5.00' },
+  { key: 10, label: '≤ 10.00' },
+];
+
+const CHIP = 'rounded-md px-2.5 py-1 text-xs font-medium transition';
+const chip = (on: boolean, tone: 'sky' | 'plain' = 'plain') =>
+  `${CHIP} ${on ? (tone === 'sky' ? 'bg-sky-500/15 text-sky-300' : 'bg-white/10 text-slate-100') : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'}`;
+
+function Book({ id, size = 14 }: { id: string; size?: number }) {
+  const brand = brandById(id);
+  if (!brand) return <span className="text-slate-400">{id}</span>;
+  return <BookmakerLogo brand={brand} size={size} />;
+}
+
+function startsIn(iso: string): string {
+  const m = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+  if (!Number.isFinite(m)) return '';
+  if (m < 0) return 'started';
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${Math.floor(m / 1440)}d`;
+}
+
+const px = (v: number | null) => (v == null ? '–' : v.toFixed(2));
+
+/** "Player Points + Rebounds + Assists" reads long in a narrow column. */
+const propLabel = (m: string) => m.replace(/^Player /, '').replace('Points', 'Pts').replace('Rebounds', 'Reb').replace('Assists', 'Ast');
+
+function selectionText(r: ArbRow): string {
+  if (r.kind === 'prop') return `${r.selection ?? ''} ${r.line ?? ''}`.trim();
+  return r.selection ?? '–';
+}
+
+function Row({ r }: { r: ArbRow }) {
+  const tone = r.edge >= 5 ? 'text-emerald-300' : r.edge >= 2 ? 'text-emerald-400/80' : 'text-slate-300';
+  return (
+    <tr className="border-b border-surface-border/50 hover:bg-white/[0.03]">
+      <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500">{startsIn(r.startsAt)}</td>
+      <td className="max-w-[18rem] px-3 py-1.5">
+        <Link
+          to={`/event/${eventSlug(r.event)}/${encodeURIComponent(r.fixtureId)}${r.kind === 'prop' ? '?tab=props' : ''}`}
+          className="block truncate text-sm text-slate-200 hover:text-white"
+          title={r.event}
+        >
+          {r.event}
+        </Link>
+        <span className="block truncate text-[11px] text-slate-600">{[r.sport, r.league].filter(Boolean).join(' · ')}</span>
+      </td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">
+        {r.kind === 'prop' ? propLabel(r.market ?? '') : marketLabel(r.marketId)}
+      </td>
+      <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={selectionText(r)}>{selectionText(r)}</td>
+      <td className="whitespace-nowrap px-3 py-1.5">
+        <span className="flex items-center justify-end gap-2">
+          <Book id={r.brand} />
+          <b className="w-12 text-right text-sm tabular-nums text-sky-200">{px(r.price)}</b>
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-3 py-1.5">
+        <span className="flex items-center justify-end gap-2">
+          <Book id={r.bestBook} />
+          <span className="w-12 text-right text-sm tabular-nums text-slate-300">{px(r.best)}</span>
+        </span>
+      </td>
+      <td className={`whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums ${tone}`}>+{r.edge.toFixed(1)}%</td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-500" title="The middle price across the other books">{px(r.median)}</td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-500" title="Other books pricing this selection">{r.books}</td>
+    </tr>
+  );
+}
+
+const TH = 'sticky top-0 z-10 bg-surface px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-500';
+
+export function ArbTrackerPage() {
+  const [brand, setBrand] = useParam('brand', 'all');
+  const [kind, setKind] = useParam('kind', 'all');
+  const [sport, setSport] = useParam('sport', 'all');
+  const [hours, setHours] = useNumParam('hours', 12);
+  const [minEdge, setMinEdge] = useNumParam('edge', 1);
+  const [maxPrice, setMaxPrice] = useNumParam('max', 0);
+
+  const [data, setData] = useState<ArbTracker | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState<string | null>(null);
+
+  // Refreshed each minute; `loading` only while there is nothing to show.
+  useEffect(() => {
+    let cancelled = false;
+    setState((prev) => (prev === 'ready' ? prev : 'loading'));
+    const load = () =>
+      fetchArbs(hours)
+        .then((d) => {
+          if (cancelled) return;
+          setData(d);
+          setState('ready');
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          setError(e instanceof Error ? e.message : 'could not load');
+          setState('error');
+        });
+    load();
+    const id = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [hours]);
+
+  const scoped = useMemo(() => {
+    let rows = data?.rows ?? [];
+    if (brand !== 'all') rows = rows.filter((r) => r.brand === brand);
+    if (kind !== 'all') rows = rows.filter((r) => r.kind === kind);
+    return rows;
+  }, [data, brand, kind]);
+
+  const sports = useMemo(() => Array.from(new Set(scoped.map((r) => r.sport))).sort(), [scoped]);
+
+  const visible = useMemo(() => {
+    let rows = scoped.filter((r) => r.edge >= minEdge);
+    if (sport !== 'all') rows = rows.filter((r) => r.sport === sport);
+    if (maxPrice > 0) rows = rows.filter((r) => r.price <= maxPrice);
+    return rows;
+  }, [scoped, sport, minEdge, maxPrice]);
+
+  const count = (b: string) => (data?.rows ?? []).filter((r) => (b === 'all' || r.brand === b) && (kind === 'all' || r.kind === kind)).length;
+
+  return (
+    <div className="flex h-dvh flex-col bg-surface text-slate-200">
+      <header className="shrink-0 border-b border-surface-border bg-surface">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+          <Link to="/" className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 transition hover:text-slate-300">
+            <ArrowLeft size={14} /> Board
+          </Link>
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-100">
+              <Scale size={16} className="text-sky-400" />
+              Arb Tracker
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Where Swiftbet or Mybet is bigger than every other bookmaker on the same market, line and side
+            </p>
+          </div>
+          {data && (
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
+              <span><b className="tabular-nums text-slate-300">{data.counts.rows}</b> overs</span>
+              <span title="Upcoming fixtures in the window that one of the brands is mapped to">
+                <b className="tabular-nums text-slate-400">{data.counts.mapped}</b> of {data.counts.fixtures} fixtures priced by us
+              </span>
+              <span>as of {new Date(data.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            </div>
+          )}
+          <span className="ml-auto"><SignOut /></span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-surface-border/60 px-4 py-2">
+          {BRANDS.map((b) => (
+            <button key={b.key} type="button" onClick={() => setBrand(b.key)} className={chip(brand === b.key, 'sky')}>
+              {b.label}
+              {data && <span className="ml-1.5 tabular-nums opacity-60">{count(b.key)}</span>}
+            </button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          {KINDS.map((k) => (
+            <button key={k.key} type="button" onClick={() => setKind(k.key)} className={chip(kind === k.key)}>{k.label}</button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          <span className="text-xs text-slate-600" title="Percent our price is over the best other book's">over by ≥</span>
+          {EDGES.map((v) => (
+            <button key={v} type="button" onClick={() => setMinEdge(v)} className={chip(minEdge === v)}>{v}%</button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          {PRICES.map((p) => (
+            <button key={p.key} type="button" onClick={() => setMaxPrice(p.key)} className={chip(maxPrice === p.key)}>{p.label}</button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          <span className="text-xs text-slate-600">starting within</span>
+          {HOURS.map((h) => (
+            <button key={h} type="button" onClick={() => setHours(h)} className={chip(hours === h)}>{h}h</button>
+          ))}
+          <select
+            value={sport}
+            onChange={(e) => setSport(e.target.value)}
+            className="rounded-md border border-surface-border bg-surface px-2 py-1 text-xs text-slate-300 outline-none"
+          >
+            <option value="all">All sports</option>
+            {sports.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
+        </div>
+      </header>
+
+      {state === 'loading' && !data && <RowsSkeleton rows={11} lead="w-16" />}
+
+      {state === 'error' && !data && (
+        <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">
+          {error ?? 'Could not load the arb tracker.'}
+        </div>
+      )}
+
+      {data && (
+        <div className="min-h-0 flex-1 overflow-auto">
+          {visible.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
+              <p className="text-sm text-slate-400">Neither book is over the market on anything here.</p>
+              <p className="max-w-md text-xs text-slate-600">Try a lower threshold, a longer window or any price.</p>
+            </div>
+          ) : (
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-surface-border">
+                  <th className={TH}>Starts</th>
+                  <th className={TH}>Event</th>
+                  <th className={TH}>Market</th>
+                  <th className={TH}>Selection</th>
+                  <th className={`${TH} text-right`}>Ours</th>
+                  <th className={`${TH} text-right`}>Best other</th>
+                  <th className={`${TH} text-right`}>Over by</th>
+                  <th className={`${TH} text-right`}>Median</th>
+                  <th className={`${TH} text-right`}>Books</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(0, 600).map((r) => (
+                  <Row key={`${r.fixtureId}|${r.brand}|${r.kind}|${r.marketId ?? r.market}|${r.selection}|${r.line ?? ''}`} r={r} />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default ArbTrackerPage;

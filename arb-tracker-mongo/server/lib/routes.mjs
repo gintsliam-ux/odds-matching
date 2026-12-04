@@ -15,6 +15,7 @@ import { betTicker } from './ticker.mjs';
 import { betsForFuture, futureDetails, futureOdds, futuresList, isFutureId } from './futures.mjs';
 import { CAPABILITIES, DATA_SOURCE, isMongo } from './source.mjs';
 import { marketMovers } from './movers.mjs';
+import { arbTracker } from './arbs.mjs';
 import { delayedSettlements, lateBets } from './exposure.mjs';
 import { apiHealth } from './sportApi.mjs';
 import { betsForFixture } from './bets.mjs';
@@ -234,6 +235,17 @@ const ROUTES = {
     const id = url.searchParams.get('id') ?? '';
     if (!id) return { error: 'id required' };
     return cached(`futures:odds:${id}`, 30_000, () => futureOdds(id));
+  },
+
+  /*
+   * Where Swiftbet or Mybet is the top price. One answer per window, filtered
+   * by brand and kind in the page: the cost is in reading the brands' books
+   * for every mapped fixture, so it is kept two minutes and served stale while
+   * the next one is built.
+   */
+  'GET /api/arbs': (url) => {
+    const hours = [6, 12, 24, 48].includes(Number(url.searchParams.get('hours'))) ? Number(url.searchParams.get('hours')) : 12;
+    return cached(`arbs:${hours}`, 120_000, () => arbTracker({ hours }), { maxStaleMs: 15 * 60_000 });
   },
 
   'GET /api/movers': (url) => {
