@@ -535,7 +535,8 @@ const BOARD_ONLY = [
 ];
 
 /** Trading: the board, plus the bet ticker it lives on. */
-const TRADING_ALLOWED = new Set([...BOARD_ONLY, 'GET /api/ticker']);
+// The arb tracker is trading's as well as the desk's: current prices only, no history.
+const TRADING_ALLOWED = new Set([...BOARD_ONLY, 'GET /api/ticker', 'GET /api/arbs']);
 
 /**
  * Support: the same board and nothing else — no ticker.

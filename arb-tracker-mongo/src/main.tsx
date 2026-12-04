@@ -145,7 +145,7 @@ createRoot(document.getElementById('root')!).render(
         </Route>
         {/* Full-width: the mapping table has no use for the event rail. */}
         <Route path="/movers" element={<DeskOnly><MoversPage /></DeskOnly>} />
-        <Route path="/arbs" element={<DeskOnly><ArbTrackerPage /></DeskOnly>} />
+        <Route path="/arbs" element={<NotSupport><ArbTrackerPage /></NotSupport>} />
         <Route path="/ticker" element={<NotSupport><TickerPage /></NotSupport>} />
         {/*
           * /prices and /search are gone. That page existed because `trading`

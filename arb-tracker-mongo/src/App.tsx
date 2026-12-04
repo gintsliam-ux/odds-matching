@@ -877,8 +877,8 @@ export default function App() {
             {/* Movers reads the same price ladder the board already holds, so
                 it works on either source — no mapping tables involved. */}
             {deskOnly && <RailLink to="/movers" icon={TrendingDown}>Movers</RailLink>}
-            {/* Where Swiftbet or Mybet is the top price in the market. */}
-            {caps.bets && deskOnly && <RailLink to="/arbs" icon={Scale}>Arb Tracker</RailLink>}
+            {/* Where Swiftbet or Mybet is the top price in the market. Admin and trading, like the ticker. */}
+            {caps.bets && hasTicker && <RailLink to="/arbs" icon={Scale}>Arb Tracker</RailLink>}
             {/* Outright winners from the books that price futures, beside mybet's. */}
             {deskOnly && <RailLink to="/futures" icon={Trophy}>Futures</RailLink>}
             {caps.bets && deskOnly && <RailLink to="/settlement" icon={Clock}>Settlement</RailLink>}
