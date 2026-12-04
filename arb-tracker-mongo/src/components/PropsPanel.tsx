@@ -245,7 +245,7 @@ export function PropsPanel({
     return (
       <PanelNotice icon={UserRound} title="No player props for this game">
         {closed
-          ? 'No closing prices were stored. They are kept for NBA and NFL games, and arrive within a day of the start.'
+          ? 'No closing prices were stored. They are kept for NBA, NFL, NBL and Euroleague games, and arrive within a day of the start.'
           : 'No book is quoting player markets on this game yet.'}
       </PanelNotice>
     );

@@ -777,7 +777,20 @@ export default function TickerPage() {
     return () => document.removeEventListener('mousedown', shut);
   }, []);
 
-  const columns = useMemo(() => bookColumns(bets), [bets]);
+  /*
+   * On props, only the books that price one of the rows on screen. The fixed
+   * set is right for game markets, where every book has a price on most rows;
+   * on player props a third of those columns (Bet365, the exchange, whichever
+   * US book skips the league) never hold a number, and a row of twelve cells
+   * with five filled reads as broken when it is complete.
+   */
+  const columns = useMemo(() => {
+    const all = bookColumns(bets);
+    if (kind !== 'prop') return all;
+    const priced = new Set<string>();
+    for (const b of shown) for (const k of Object.keys(b.prices ?? {})) priced.add(k);
+    return all.filter((id) => priced.has(id));
+  }, [bets, shown, kind]);
 
   // The top of the feed, under whatever filters are on — so it still answers
   // "what just came through" when the view is narrowed to one brand or sport.

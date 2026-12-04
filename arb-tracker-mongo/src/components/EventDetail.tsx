@@ -241,8 +241,9 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
 
   const tabs = [
     { key: 'markets' as const, label: 'Markets', badge: markets.length || null },
-    // NBA and NFL: the two leagues the props collectors keep.
-    ...((event.league?.name === 'NBA' || event.league?.name === 'NFL') && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
+    // The leagues the props collectors keep. NBL is Australia's: the Czech
+    // league of the same name has no player markets, and shows the empty state.
+    ...(['NBA', 'NFL', 'NBL', 'Euroleague'].includes(event.league?.name ?? '') && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
     ...(caps.bets ? [{ key: 'bets' as const, label: 'Bets' }] : []),
     ...(caps.mapping ? [{ key: 'details' as const, label: 'Details' }] : []),
     /*
