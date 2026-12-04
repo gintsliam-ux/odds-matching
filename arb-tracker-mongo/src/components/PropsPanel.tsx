@@ -179,12 +179,14 @@ function PlayerRows({
  * to nine thousand prices.
  */
 export function PropsPanel({
-  fixtureId, closed, home, away,
+  fixtureId, closed, home, away, league = 'NBA',
 }: {
   fixtureId: string;
   closed: boolean;
   home: PropTeam;
   away: PropTeam;
+  /** 'NBA' or 'NFL': which league's player markets to ask for. */
+  league?: string;
 }) {
   const [data, setData] = useState<FixtureProps | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -201,7 +203,7 @@ export function PropsPanel({
   const needHistory = (key: string) => {
     if (history[key]) return;
     setHistory((h) => ({ ...h, [key]: 'loading' }));
-    fetchPropHistory(fixtureId, key, closed)
+    fetchPropHistory(fixtureId, key, closed, league)
       .then((d) => setHistory((h) => ({ ...h, [key]: d })))
       .catch(() => setHistory((h) => { const n = { ...h }; delete n[key]; return n; }));
   };
@@ -213,14 +215,14 @@ export function PropsPanel({
     setHistory({});
     setHover(null);
     const load = () =>
-      fetchProps(fixtureId, closed)
+      fetchProps(fixtureId, closed, league)
         .then((d) => { if (live) { setData(d); setError(null); } })
         .catch((e) => { if (live) setError(String(e?.message ?? e)); });
     load();
     // Prices before the start move; a close does not.
     const timer = closed ? null : setInterval(load, 60_000);
     return () => { live = false; if (timer) clearInterval(timer); };
-  }, [fixtureId, closed]);
+  }, [fixtureId, closed, league]);
 
   const tabs = useMemo<SubTab<string>[]>(
     () => [{ key: 'all', label: 'All' }, ...(data?.markets ?? []).map((m) => ({ key: m, label: pill(m) }))],
@@ -243,7 +245,7 @@ export function PropsPanel({
     return (
       <PanelNotice icon={UserRound} title="No player props for this game">
         {closed
-          ? 'No closing prices were stored. They are kept for NBA games, and arrive within a day of the start.'
+          ? 'No closing prices were stored. They are kept for NBA and NFL games, and arrive within a day of the start.'
           : 'No book is quoting player markets on this game yet.'}
       </PanelNotice>
     );

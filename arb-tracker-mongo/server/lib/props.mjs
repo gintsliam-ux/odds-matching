@@ -14,8 +14,16 @@ export const PROP_TAB_MARKETS = [
   'Player Double Double', 'Player Triple Double',
   '1st Quarter Player Points', '1st Quarter Player Rebounds', '1st Quarter Player Assists',
 ];
+/** The NFL's: the list the NFL props collector stores (`props-stream.mjs --league NFL`). */
+export const NFL_PROP_TAB_MARKETS = [
+  'Player Touchdowns', 'Player Passing Yards', 'Player Passing Touchdowns', 'Player Passing Attempts',
+  'Player Passing Completions', 'Player Interceptions', 'Player Rushing Yards', 'Player Rushing Attempts',
+  'Player Receiving Yards', 'Player Receptions', 'Player Rushing + Receiving Yards', 'Player Longest Reception',
+  'Player Kicking Points', 'Player Field Goals Made', '1st Half Player Touchdowns', '1st Quarter Player Touchdowns',
+];
+const marketsOf = (league) => (String(league ?? '').toUpperCase() === 'NFL' ? NFL_PROP_TAB_MARKETS : PROP_TAB_MARKETS);
 const OUR_BOOKS = new Set(['swiftbet', 'mybet']);
-const ORDER = new Map(PROP_TAB_MARKETS.map((m, i) => [m, i]));
+const ORDER = new Map([...PROP_TAB_MARKETS, ...NFL_PROP_TAB_MARKETS].map((m, i) => [m, i]));
 const PER_CALL = 8;
 
 const bookId = (b) => String(b ?? '').toLowerCase().replace(/\s*\(australia\)\s*/, '').replace(/[^a-z0-9]+/g, '');
@@ -95,24 +103,75 @@ async function mybetPropRows(fixtureId) {
   }
 }
 
-/*
- * Swiftbet's player markets, from its own events feed (gutsy.events).
- *
- * Two shapes a stat. The ladder is one market a player — "points - Davion
- * Mitchell" — whose selections carry the rung ("Davion Mitchell 10+ Points",
- * or a bare "Davion Mitchell 15+" on the combined stats); the over/under is a
- * market a line — "points over/under - Davion Mitchell 14.5" — with "… - Over
- * 14.5" and "… - Under 14.5". A double or triple double is one selection, the
- * player. The event also lists each side's players, which gives the team.
- */
+// Swiftbet's player markets, from its own events feed (gutsy.events). The
+// event also lists each side's players (NBA), which gives the team.
 const SWIFT_STAT = {
+  // NBA
   'points': 'Player Points', 'rebounds': 'Player Rebounds', 'assists': 'Player Assists',
   'three pointers': 'Player Made Threes', 'steals': 'Player Steals', 'blocks': 'Player Blocks',
   'points + assists + rebounds': 'Player Points + Rebounds + Assists',
   'points + rebounds': 'Player Points + Rebounds', 'points + assists': 'Player Points + Assists',
   'assists + rebounds': 'Player Rebounds + Assists', 'blocks + steals': 'Player Steals + Blocks',
   'double double': 'Player Double Double', 'triple double': 'Player Triple Double',
+  // NFL, as the market is named
+  'touchdowns': 'Player Touchdowns', 'touchdowns in the 1st half': '1st Half Player Touchdowns',
+  'touchdowns in the 1st quarter': '1st Quarter Player Touchdowns',
+  'pass yards': 'Player Passing Yards', 'rush yards': 'Player Rushing Yards', 'receive yards': 'Player Receiving Yards',
+  'receptions': 'Player Receptions', 'rushing + receiving yards': 'Player Rushing + Receiving Yards',
+  'total passes attempted': 'Player Passing Attempts', 'passes completed': 'Player Passing Completions',
+  'pass touchdowns': 'Player Passing Touchdowns', 'throw interceptions': 'Player Interceptions',
+  'kicking points': 'Player Kicking Points', 'field goals': 'Player Field Goals Made',
+  'longest reception': 'Player Longest Reception',
+  // NFL, as the "Player stats - …" selections word it
+  'passing yds': 'Player Passing Yards', 'rushing yds': 'Player Rushing Yards', 'receiving yds': 'Player Receiving Yards',
+  'pass attempts': 'Player Passing Attempts', 'pass completions': 'Player Passing Completions',
+  'pass interceptions': 'Player Interceptions', 'passing tds': 'Player Passing Touchdowns',
+  'pass touchdowns thrown': 'Player Passing Touchdowns', 'rush attempts': 'Player Rushing Attempts',
 };
+const SWIFT_YES_NO = new Set(['Player Double Double', 'Player Triple Double']);
+/*
+ * One Swiftbet selection as { market, who, under, line }, or null.
+ *
+ * Three spellings. The ladder is a market a player, "points - Davion
+ * Mitchell", with the rung in the selection ("Davion Mitchell 10+ Points", a
+ * bare "… 15+", or " … Anytime " for a touchdown); the over/under is a market
+ * a line, "points over/under - Davion Mitchell 14.5", with "… - Over 14.5".
+ * The second writes "Player points Tre Jones" and puts everything in the
+ * selection: "Player points - Tre Jones 5+ (Match)". The third is the NFL's:
+ * "Player stats - Spencer Rattler 150+ Passing yds (Game)". Some players are
+ * listed one way only. A period other than the whole game named in the
+ * brackets is a different market.
+ */
+function swiftParse(marketName, selName) {
+  const name = String(marketName ?? '');
+  const sn = String(selName ?? '').trim();
+  let y = sn.match(/^Player stats - (.+?) (?:(over|under) (\d+(?:\.\d+)?)|(\d+)\+) (.+?) \((.+)\)$/i);
+  if (y) {
+    const market = /^(game|match)$/i.test(y[6]) ? SWIFT_STAT[y[5].toLowerCase()] : null;
+    return market ? { market, who: y[1], under: /under/i.test(y[2] ?? ''), line: y[2] ? Number(y[3]) : Number(y[4]) - 0.5 } : null;
+  }
+  if (/^Player /i.test(name)) {
+    y = sn.match(/^(?:Player )?(.+?) - (.+?)(?: (over|under) (\d+(?:\.\d+)?)| (\d+)\+)?(?: \((.+)\))?$/i);
+    if (!y || (y[6] && !/^(match|game)$/i.test(y[6]))) return null;
+    const market = SWIFT_STAT[y[1].toLowerCase()];
+    if (!market) return null;
+    const line = y[3] ? Number(y[4]) : y[5] ? Number(y[5]) - 0.5 : SWIFT_YES_NO.has(market) ? 0.5 : null;
+    return line == null ? null : { market, who: y[2], under: /under/i.test(y[3] ?? ''), line };
+  }
+  let x = name.match(/^(.+?) over\/under - (.+?) (\d+(?:\.\d+)?)$/i);
+  if (x) {
+    const market = SWIFT_STAT[x[1].toLowerCase()];
+    const o = sn.match(/ - (Over|Under) (\d+(?:\.\d+)?)$/i);
+    return market && o ? { market, who: x[2], under: /under/i.test(o[1]), line: Number(o[2]) } : null;
+  }
+  x = name.match(/^(.+?) - (.+)$/);
+  const market = x && SWIFT_STAT[x[1].toLowerCase()];
+  if (!market) return null;
+  if (SWIFT_YES_NO.has(market)) return { market, who: x[2], under: false, line: 0.5 };
+  if (/Touchdowns$/.test(market) && /\bAnytime$/i.test(sn)) return { market, who: x[2], under: false, line: 0.5 };
+  const rung = sn.match(/ (\d+)\+(?: [A-Za-z ]+)?$/);
+  return rung ? { market, who: x[2], under: false, line: Number(rung[1]) - 0.5 } : null;
+}
 async function swiftPropRows(fixtureId) {
   if (!betsConfigured) return [];
   try {
@@ -132,44 +191,9 @@ async function swiftPropRows(fixtureId) {
     const out = [];
     for (const m of ev.markets ?? []) {
       if (m.status && !/^open$/i.test(m.status)) continue;
-      const name = String(m.name ?? '');
-      // The other spelling: "Player points Tre Jones" / "Player points over
-      // under Tre Jones 12.5", where the selection says it all — "Player
-      // points - Tre Jones 5+ (Match)", "… - Tre Jones over 12.5 (Match)",
-      // "Double double - Tre Jones (Match)". Some players are listed this way
-      // only. A period other than the match is a different market.
-      if (/^Player /i.test(name)) {
-        for (const sel of m.selections ?? []) {
-          const sn = String(sel.name ?? '');
-          const y = sn.match(/^(?:Player )?(.+?) - (.+?)(?: (over|under) (\d+(?:\.\d+)?)| (\d+)\+)?(?: \((.+)\))?$/i);
-          if (!y || (y[6] && !/^match$/i.test(y[6]))) continue;
-          const market = SWIFT_STAT[y[1].toLowerCase()];
-          if (!market) continue;
-          const yn = market === 'Player Double Double' || market === 'Player Triple Double';
-          const line = y[3] ? Number(y[4]) : y[5] ? Number(y[5]) - 0.5 : yn ? 0.5 : null;
-          if (line == null) continue;
-          out.push({ market, line, name: y[2], side: sideOf.get(nameKey(y[2])) ?? null, under: /under/i.test(y[3] ?? ''), price: Number(sel.odds) });
-        }
-        continue;
-      }
-      let x = name.match(/^(.+?) over\/under - (.+?) (\d+(?:\.\d+)?)$/i);
-      if (x) {
-        const market = SWIFT_STAT[x[1].toLowerCase()];
-        if (!market) continue;
-        for (const sel of m.selections ?? []) {
-          const o = String(sel.name ?? '').match(/ - (Over|Under) (\d+(?:\.\d+)?)$/i);
-          if (o) out.push({ market, line: Number(o[2]), name: x[2], side: sideOf.get(nameKey(x[2])) ?? null, under: /under/i.test(o[1]), price: Number(sel.odds) });
-        }
-        continue;
-      }
-      x = name.match(/^(.+?) - (.+)$/);
-      const market = x && SWIFT_STAT[x[1].toLowerCase()];
-      if (!market) continue;
-      const yesNo = market === 'Player Double Double' || market === 'Player Triple Double';
       for (const sel of m.selections ?? []) {
-        const rung = String(sel.name ?? '').match(/ (\d+)\+(?: [A-Za-z ]+)?$/);
-        if (!yesNo && !rung) continue;
-        out.push({ market, line: yesNo ? 0.5 : Number(rung[1]) - 0.5, name: x[2], side: sideOf.get(nameKey(x[2])) ?? null, under: false, price: Number(sel.odds) });
+        const r = swiftParse(m.name, sel.name);
+        if (r) out.push({ market: r.market, line: r.line, name: r.who, side: sideOf.get(nameKey(r.who)) ?? null, under: r.under, price: Number(sel.odds) });
       }
     }
     return out;
@@ -203,7 +227,7 @@ const price = (r) => {
  * for, eight markets a call, and the surface answers from the stored closes
  * itself when a book has nothing live.
  */
-async function propRows(fixtureId, closed) {
+async function propRows(fixtureId, closed, markets = PROP_TAB_MARKETS) {
   let rows = [];
   let source = 'live';
   if (closed) {
@@ -211,7 +235,7 @@ async function propRows(fixtureId, closed) {
     source = 'closing';
   } else {
     const calls = [];
-    for (let i = 0; i < PROP_TAB_MARKETS.length; i += PER_CALL) calls.push(apiPropOdds(fixtureId, PROP_TAB_MARKETS.slice(i, i + PER_CALL)).catch(() => []));
+    for (let i = 0; i < markets.length; i += PER_CALL) calls.push(apiPropOdds(fixtureId, markets.slice(i, i + PER_CALL)).catch(() => []));
     rows = (await Promise.all(calls)).flat();
     if (rows.length && rows.every((r) => r.status === 'closed')) source = 'closing';
   }
@@ -228,8 +252,8 @@ async function propRows(fixtureId, closed) {
  * A game the stream collector watched has every change; one filled in from
  * Optic's history afterwards has the open and the close and nothing between.
  */
-export async function propHistory(fixtureId, player, { closed = false } = {}) {
-  const { rows } = await propRows(fixtureId, closed);
+export async function propHistory(fixtureId, player, { closed = false, league = 'NBA' } = {}) {
+  const { rows } = await propRows(fixtureId, closed, marketsOf(league));
   const out = {};
   for (const r of rows) {
     if (r.is_lay || playerKey(r) !== player) continue;
@@ -253,15 +277,17 @@ export async function propHistory(fixtureId, player, { closed = false } = {}) {
   return out;
 }
 
-export async function propsForFixture(fixtureId, { closed = false } = {}) {
+export async function propsForFixture(fixtureId, { closed = false, league = 'NBA' } = {}) {
+  const tabMarkets = marketsOf(league);
+  const wanted = new Set(tabMarkets);
   const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId), closed ? [] : swiftPropRows(fixtureId)]);
-  const { rows, source } = await propRows(fixtureId, closed);
+  const { rows, source } = await propRows(fixtureId, closed, tabMarkets);
 
   const players = new Map();
   const books = new Map();
   const ours = new Set();
   for (const r of rows) {
-    if (r.is_lay || !ORDER.has(r.market_name)) continue;
+    if (r.is_lay || !wanted.has(r.market_name)) continue;
     const p = price(r);
     const pk = playerKey(r);
     if (p == null || !pk) continue;
@@ -296,6 +322,7 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
   // carrying markets once the game starts, so it is a pre-start column.
   let swiftN = 0;
   for (const r of swift) {
+    if (!wanted.has(r.market)) continue;
     const pk = playerKeyFor(r.name, players);
     if (!pk) continue;
     if (r.side && !sides.has(pk)) sides.set(pk, r.side);
@@ -312,6 +339,7 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
   }
   let mybetN = 0;
   for (const r of mybet) {
+    if (!wanted.has(r.market)) continue;
     const pk = playerKeyFor(r.name, players);
     if (!pk) continue;
     if (r.side && !sides.has(pk)) sides.set(pk, r.side);
@@ -356,7 +384,8 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     out.push({ key: pl.key, name, team: sides.get(pl.key) ?? null, n: pl.n, points, markets });
   }
   // Biggest scorers first: the players a game's bets are mostly on.
-  out.sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || String(a.name).localeCompare(String(b.name)));
+  // (No points line in the NFL: there the players the books price most lead.)
+  out.sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || b.n - a.n || String(a.name).localeCompare(String(b.name)));
 
   return {
     fixture: fixtureId,
@@ -368,7 +397,7 @@ export async function propsForFixture(fixtureId, { closed = false } = {}) {
     ],
     mybet: mybetN,
     swiftbet: swiftN,
-    markets: PROP_TAB_MARKETS.filter((m) => out.some((p) => p.markets.some((x) => x.market === m))),
+    markets: tabMarkets.filter((m) => out.some((p) => p.markets.some((x) => x.market === m))),
     count: rows.length + mybetN + swiftN,
     players: out,
   };

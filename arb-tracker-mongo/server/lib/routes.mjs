@@ -200,7 +200,8 @@ const ROUTES = {
     const id = url.searchParams.get('fixture') ?? '';
     if (!id) return { fixture: null, source: 'none', books: [], markets: [], count: 0, players: [] };
     const closed = url.searchParams.get('closed') === '1';
-    return cached(`props:${id}:${closed ? 1 : 0}`, closed ? 5 * 60_000 : 30_000, () => propsForFixture(id, { closed }));
+    const league = url.searchParams.get('league') === 'NFL' ? 'NFL' : 'NBA';
+    return cached(`props:${id}:${closed ? 1 : 0}:${league}`, closed ? 5 * 60_000 : 30_000, () => propsForFixture(id, { closed, league }));
   },
   // One player's opens and price changes, for the props tab's hover card.
   // Not on the trading list: that role is served the current price only.
@@ -209,7 +210,8 @@ const ROUTES = {
     const player = (url.searchParams.get('player') ?? '').toLowerCase().replace(/[^a-z]/g, '');
     if (!id || !player) return {};
     const closed = url.searchParams.get('closed') === '1';
-    return cached(`propHist:${id}:${player}:${closed ? 1 : 0}`, closed ? 5 * 60_000 : 30_000, () => propHistory(id, player, { closed }));
+    const league = url.searchParams.get('league') === 'NFL' ? 'NFL' : 'NBA';
+    return cached(`propHist:${id}:${player}:${closed ? 1 : 0}:${league}`, closed ? 5 * 60_000 : 30_000, () => propHistory(id, player, { closed, league }));
   },
   'GET /api/player-stats': (url) => {
     const id = url.searchParams.get('fixture') ?? '';

@@ -280,12 +280,12 @@ export interface FixtureProps {
 
 /** One player's price history: `market|line|side` -> book id -> the hover card's detail. */
 export type PropHistory = Record<string, Record<string, import('./markets').PriceDetail>>;
-export const fetchPropHistory = (fixtureId: string, player: string, closed: boolean): Promise<PropHistory> =>
-  apiGet<PropHistory>(`/api/props/history?fixture=${encodeURIComponent(fixtureId)}&player=${encodeURIComponent(player)}${closed ? '&closed=1' : ''}`);
+export const fetchPropHistory = (fixtureId: string, player: string, closed: boolean, league = 'NBA'): Promise<PropHistory> =>
+  apiGet<PropHistory>(`/api/props/history?fixture=${encodeURIComponent(fixtureId)}&player=${encodeURIComponent(player)}${closed ? '&closed=1' : ''}&league=${league}`);
 
 /** Player props for one fixture, grouped by player. `closed` once it has started. */
-export const fetchProps = (fixtureId: string, closed: boolean): Promise<FixtureProps> =>
-  apiGet<FixtureProps>(`/api/props?fixture=${encodeURIComponent(fixtureId)}${closed ? '&closed=1' : ''}`);
+export const fetchProps = (fixtureId: string, closed: boolean, league = 'NBA'): Promise<FixtureProps> =>
+  apiGet<FixtureProps>(`/api/props?fixture=${encodeURIComponent(fixtureId)}${closed ? '&closed=1' : ''}&league=${league}`);
 
 /** Best (highest) H2H decimal price for each side of a fixture. */
 export interface H2HPrices {

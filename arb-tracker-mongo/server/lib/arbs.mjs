@@ -125,9 +125,9 @@ export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
     }
   });
 
-  // Props: the NBA games, off the props tab's own reader.
-  const nba = mapped.filter((e) => e.league?.id === 'basketball' && /^nba$/i.test(String(e.league?.code ?? e.league?.name ?? '')));
-  const props = await pool(nba, PROP_POOL, (e) => propsForFixture(e.id));
+  // Props: the NBA and NFL games, off the props tab's own reader.
+  const nba = mapped.filter((e) => /^(nba|nfl)$/i.test(String(e.league?.name ?? '')));
+  const props = await pool(nba, PROP_POOL, (e) => propsForFixture(e.id, { league: String(e.league.name).toUpperCase() }));
   nba.forEach((e, i) => {
     for (const pl of props[i]?.players ?? []) {
       for (const m of pl.markets) {

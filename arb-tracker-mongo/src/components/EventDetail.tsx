@@ -241,8 +241,8 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
 
   const tabs = [
     { key: 'markets' as const, label: 'Markets', badge: markets.length || null },
-    // NBA only: the props collectors keep that league and no other.
-    ...(event.league?.name === 'NBA' && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
+    // NBA and NFL: the two leagues the props collectors keep.
+    ...((event.league?.name === 'NBA' || event.league?.name === 'NFL') && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
     ...(caps.bets ? [{ key: 'bets' as const, label: 'Bets' }] : []),
     ...(caps.mapping ? [{ key: 'details' as const, label: 'Details' }] : []),
     /*
@@ -415,6 +415,7 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
           <PropsPanel
             fixtureId={event.id}
             closed={event.status !== 'upcoming'}
+            league={event.league?.name === 'NFL' ? 'NFL' : 'NBA'}
             home={{ name: home, logo: event.homeLogo, country: event.homeCountry }}
             away={{ name: away, logo: event.awayLogo, country: event.awayCountry }}
           />
