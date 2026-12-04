@@ -268,6 +268,16 @@ function swiftSide(name, ev) {
   return null;
 }
 
+/**
+ * Whether Swiftbet's feed says a price cannot be taken.
+ *
+ * The market says "Open" and each selection "trading" or "suspended"; the
+ * pause is nearly always on the selection. Neither stated reads as trading.
+ */
+export const swiftSuspended = (market, sel) =>
+  (market?.status != null && !/^open$/i.test(String(market.status))) ||
+  (sel?.status != null && !/^trading$/i.test(String(sel.status)));
+
 function swiftRows(ev, { home, away, sport }) {
   const out = [];
   const at = ev?.scraped_at ?? null;
@@ -321,6 +331,7 @@ function swiftRows(ev, { home, away, sport }) {
         open: ladder[0]?.p ?? null,
         at,
         flucs: ladder,
+        status: swiftSuspended(m, s) ? 'suspended' : null,
       }));
     }
   }

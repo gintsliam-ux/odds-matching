@@ -2,7 +2,7 @@ import { apiPropOdds, apiPropClose } from './sportApi.mjs';
 import { betsConfigured, mybetDb, betsDb } from './betsMongo.mjs';
 import { coll } from './mongo.mjs';
 import { playerStats, mirrorFixtureDoc } from './queries.mjs';
-import { mybetStateOf } from './brandOdds.mjs';
+import { mybetStateOf, swiftSuspended } from './brandOdds.mjs';
 
 /*
  * The markets the brands take bets on, in the order the tab lists them. The
@@ -204,7 +204,7 @@ async function swiftPropRows(fixtureId) {
     if (!db) return [];
     const ev = await db.collection('events').findOne(
       { _id: String(link.gutsy_event_id) },
-      { projection: { 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1, 'markets.selections.prop.team_side': 1 } },
+      { projection: { 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1, 'markets.selections.status': 1, 'markets.selections.prop.team_side': 1 } },
     );
     if (!ev) return [];
     const sideOf = new Map();
@@ -214,13 +214,12 @@ async function swiftPropRows(fixtureId) {
     }
     const out = [];
     for (const m of ev.markets ?? []) {
-      if (m.status && !/^open$/i.test(m.status)) continue;
       for (const sel of m.selections ?? []) {
         const r = swiftParse(m.name, sel.name);
         // The selection says whose player it is; the squad list is the fallback
         // (the NFL events list no squads at all).
         const told = /^(home|away)$/i.test(sel.prop?.team_side ?? '') ? sel.prop.team_side.toLowerCase() : null;
-        if (r) out.push({ market: r.market, line: r.line, name: r.who, side: told ?? sideOf.get(nameKey(r.who)) ?? null, under: r.under, price: Number(sel.odds) });
+        if (r) out.push({ market: r.market, line: r.line, name: r.who, side: told ?? sideOf.get(nameKey(r.who)) ?? null, under: r.under, price: Number(sel.odds), off: swiftSuspended(m, sel) });
       }
     }
     return out;
@@ -362,6 +361,8 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
     const ln = mk.get(r.line) ?? { line: r.line, over: {}, under: {} };
     mk.set(r.line, ln);
     (r.under ? ln.under : ln.over).swiftbet = r.price;
+    // Suspended: the last price stays, marked as not takeable.
+    if (r.off) (ln.off ??= { over: [], under: [] })[r.under ? 'under' : 'over'].push('swiftbet');
     pl.n++;
     swiftN++;
   }
