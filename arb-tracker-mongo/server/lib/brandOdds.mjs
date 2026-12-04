@@ -104,7 +104,7 @@ function sideOfName(name, home, away) {
 }
 
 /** The grid's row shape. Only the fields buildMarkets actually reads. */
-function row({ book, marketId, selection, outcomeNo, line, price, open, at, flucs }) {
+function row({ book, marketId, selection, outcomeNo, line, price, open, at, flucs, status }) {
   return {
     market_id: marketId,
     market_name: null,
@@ -138,7 +138,8 @@ function row({ book, marketId, selection, outcomeNo, line, price, open, at, fluc
      * the current price and no history keep getting exactly that.
      */
     flucs: flucs ?? [],
-    status: null,
+    // 'suspended' when the brand's own feed says the price cannot be taken.
+    status: status ?? null,
     current_at: iso(at),
     open_at: null,
     close_price: null,
@@ -585,6 +586,35 @@ function outcomeOfRole(role, sel, home, away) {
   return sideOfName(n, home, away);
 }
 
+/**
+ * What Mybet's feed says about one selection: 'open', 'suspended' or 'closed'.
+ *
+ * The market and each selection carry the same two flags: betting open /
+ * suspended / closed, and display visible / hidden. Read on Illawarra v Sydney
+ * four hours before the tip:
+ *
+ *   - a CLOSED market is one the book has taken down. Its selections go on
+ *     saying whatever they said, so the market's flag is read first.
+ *   - a SUSPENDED market is paused and meant to come back: last price, struck.
+ *   - in an open market a selection that is suspended AND hidden is a rung the
+ *     book is not offering at all — the far end of an alternate ladder, "-22.5
+ *     at 41" — and what is in its price field was never offered to anybody. A
+ *     suspended selection still on display is a real one, pulled.
+ *   - an open selection that is merely hidden (every second rung of the same
+ *     ladder) is priced and stays as it was.
+ *
+ * A document from before the flags were written carries neither and is open.
+ */
+export function mybetStateOf(market, sel) {
+  const short = (v) => String(v ?? '').replace(/^(BETTING|DISPLAY)_STATUS_/, '');
+  const m = short(market?.betting_status);
+  const b = short(sel?.betting_status);
+  if (m === 'CLOSED' || b === 'CLOSED') return 'closed';
+  if (m === 'SUSPENDED') return 'suspended';
+  if (b === 'SUSPENDED') return short(sel?.display_status) === 'HIDDEN' ? 'closed' : 'suspended';
+  return 'open';
+}
+
 async function mybetMarketRows(eventId, { home, away, sport }) {
   const db = await mybetDb();
   if (!db || eventId == null) return [];
@@ -597,7 +627,7 @@ async function mybetMarketRows(eventId, { home, away, sport }) {
    */
   const docs = await db.collection('markets')
     .find({ $or: [{ generationwebEventId: String(eventId) }, { marketKey: { $regex: `^${String(eventId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-` } }] })
-    .project({ _id: 0, name: 1, market_type_code: 1, segment: 1, selections: 1, updated_at: 1 })
+    .project({ _id: 0, name: 1, market_type_code: 1, segment: 1, selections: 1, updated_at: 1, betting_status: 1, display_status: 1 })
     .limit(400)
     .toArray()
     .catch(() => []);
@@ -657,6 +687,7 @@ async function mybetMarketRows(eventId, { home, away, sport }) {
         price,
         open: num(fixed.opening_price),
         at: d.updated_at ?? null,
+        status: mybetStateOf(d, sel),
       }));
     }
   }
@@ -677,7 +708,7 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
     const db = await betsDb();
     if (!db) return [];
 
-    const [swiftEv, mybetEv, book] = await Promise.all([
+    const [swiftEv, mybetEv, bookAll] = await Promise.all([
       swiftId ? db.collection('events').findOne({ _id: String(swiftId) }).catch(() => null) : null,
       mybetId ? db.collection('mybet_events').findOne({ _id: Number(mybetId) }).catch(() => null) : null,
       mybetId ? mybetMarketRows(mybetId, { home, away, sport }).catch(() => []) : [],
@@ -693,6 +724,25 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
      * event record keeps the markets it covers and the book supplies the ones
      * it does not: the alternates, and the halves and quarters.
      */
+    /*
+     * Before the start the book's own flags decide. A suspended market keeps
+     * its last price, struck through, the way a pulled price from any other
+     * book is shown; a closed one is not on offer and is left out.
+     *
+     * Once the game is under way every market is closed, and what is on the
+     * page then is the price it went off at — so the flags are not read.
+     *
+     * The event record has no flag of its own, so its main markets take the
+     * book's: same market, same side, the book's un-lined (main) row.
+     */
+    const started = mybetEv?.suspendAt != null && new Date(mybetEv.suspendAt).getTime() <= Date.now();
+    let book = bookAll;
+    if (!started) {
+      const off = new Set(bookAll.filter((r) => r.line == null && r.status === 'suspended').map((r) => `${r.market_id}|${r.outcome_no}`));
+      for (const r of fromEvent) if (off.has(`${r.market_id}|${r.outcome_no}`)) r.status = 'suspended';
+      book = bookAll.filter((r) => r.status !== 'closed');
+    }
+    for (const r of book) r.status = !started && r.status === 'suspended' ? 'suspended' : null;
     const covered = new Set(fromEvent.map((r) => `${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
     const extra = book.filter((r) => !covered.has(`${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
 

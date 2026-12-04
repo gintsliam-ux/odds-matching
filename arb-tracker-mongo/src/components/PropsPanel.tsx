@@ -31,10 +31,13 @@ const PICKEM_TINT = 'bg-[linear-gradient(rgba(16,185,129,0.06),rgba(16,185,129,0
 
 export interface PropTeam { name: string; logo?: string | null; country?: string | null }
 
+// The Markets tab's tone for a pulled price: last price, red, struck through.
+const SUSPENDED_TONE = 'bg-rose-500/15 text-rose-200 line-through decoration-rose-300/60';
+
 /** Our own columns: tinted, and first in the row. */
 const OURS = new Set(['mybet', 'swiftbet']);
 
-interface Row { key: string; title: string; market: string | null; label: string; prices: Record<string, number>; main: boolean; start: boolean }
+interface Row { key: string; title: string; market: string | null; label: string; prices: Record<string, number>; off: string[]; main: boolean; start: boolean }
 
 /** A player's markets as table rows: each line's over, then its under. */
 function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[] {
@@ -54,6 +57,7 @@ function playerRows(player: PropPlayer, market: string, allLines: boolean): Row[
           market: first ? shortMarket(m.market) : null,
           label: yn ? (side === 'over' ? 'Yes' : 'No') : `${side === 'over' ? 'Over' : 'Under'} ${l.line ?? ''}`,
           prices: l[side],
+          off: l.off?.[side] ?? [],
           main: l.line === m.main,
           start: first,
         });
@@ -109,7 +113,8 @@ function PlayerRows({
       {open && rows.map((row, i) => {
         // The biggest price on the row, whoever has it. Ours counts: when
         // Swiftbet or Mybet is top of the market that is the thing to see.
-        const best = Object.entries(row.prices).reduce<[string, number] | null>((t, e) => (!t || e[1] > t[1] ? e : t), null);
+        // A pulled price cannot be the best one: nobody can take it.
+        const best = Object.entries(row.prices).reduce<[string, number] | null>((t, e) => (row.off.includes(e[0]) ? t : !t || e[1] > t[1] ? e : t), null);
         const bestBrand = best ? brandById(best[0]) : undefined;
         const cellBg = row.main ? `bg-surface-raised ${PICKEM_TINT}` : 'bg-surface-raised';
         return (
@@ -137,7 +142,8 @@ function PlayerRows({
             </td>
             {books.map((b) => {
               const p = row.prices[b];
-              const isBest = p != null && best != null && p === best[1];
+              const pulled = p != null && row.off.includes(b);
+              const isBest = !pulled && p != null && best != null && p === best[1];
               // The same card the Markets tab raises: open, moves, close.
               const detail = p != null ? history?.[row.key]?.[b] : undefined;
               const show = (el: HTMLTableCellElement) =>
@@ -151,14 +157,16 @@ function PlayerRows({
                   onFocus={(e) => show(e.currentTarget)}
                   onBlur={() => onHover(null)}
                   className={`${detail ? 'cursor-help transition-colors hover:bg-white/[0.07] ' : ''}border-l border-surface-border px-1.5 py-2 text-center tabular-nums ${
-                    isBest
+                    pulled
+                      ? SUSPENDED_TONE
+                      : isBest
                       ? 'bg-emerald-500/10 font-semibold text-emerald-300'
                       : p != null
                         ? OURS.has(b) ? 'bg-sky-500/[0.06] text-sky-200' : 'text-slate-300'
                         : 'text-slate-700'
                   }`}
                 >
-                  {p == null ? '–' : fmt(p)}
+                  {p == null ? '–' : <span title={pulled ? 'Suspended' : undefined}>{fmt(p)}</span>}
                 </td>
               );
             })}

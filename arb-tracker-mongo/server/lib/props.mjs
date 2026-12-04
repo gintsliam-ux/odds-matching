@@ -2,6 +2,7 @@ import { apiPropOdds, apiPropClose } from './sportApi.mjs';
 import { betsConfigured, mybetDb, betsDb } from './betsMongo.mjs';
 import { coll } from './mongo.mjs';
 import { playerStats, mirrorFixtureDoc } from './queries.mjs';
+import { mybetStateOf } from './brandOdds.mjs';
 
 /*
  * The markets the brands take bets on, in the order the tab lists them. The
@@ -96,7 +97,7 @@ async function mybetPropRows(fixtureId) {
     if (!db) return [];
     const docs = await db.collection('markets')
       .find({ generationwebEventId: String(link.gutsy_event_id), market_type_code: { $in: Object.keys(MYBET_PROP) } })
-      .project({ _id: 0, market_type_code: 1, display_order: 1, 'selections.name': 1, 'selections.role': 1, 'selections.products.FixedWin.price': 1 })
+      .project({ _id: 0, market_type_code: 1, display_order: 1, betting_status: 1, display_status: 1, 'selections.name': 1, 'selections.role': 1, 'selections.betting_status': 1, 'selections.display_status': 1, 'selections.products.FixedWin.price': 1 })
       .toArray();
     const out = [];
     for (const d of docs) {
@@ -109,6 +110,7 @@ async function mybetPropRows(fixtureId) {
           market: def.market, line: rung - 0.5, name: x.name,
           side: role.endsWith('_HOME') ? 'home' : role.endsWith('_AWAY') ? 'away' : null,
           price: Number(x.products?.FixedWin?.price),
+          state: mybetStateOf(d, x),
         });
       }
     }
@@ -372,6 +374,8 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
     // The stored closing price, where there is one, is the price at the start.
     if (ours.has('mybet')) continue;
     if (!(r.price > 1)) continue;
+    // Before the start a market Mybet has taken down is not on offer.
+    if (!closed && r.state === 'closed') continue;
     const pl = players.get(pk) ?? { key: pk, name: r.name, names: new Map([[r.name, 1]]), markets: new Map(), n: 0 };
     players.set(pk, pl);
     const mk = pl.markets.get(r.market) ?? new Map();
@@ -379,6 +383,8 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
     const ln = mk.get(r.line) ?? { line: r.line, over: {}, under: {} };
     mk.set(r.line, ln);
     ln.over.mybet = r.price;
+    // Suspended before the start: the last price stays, marked not takeable.
+    if (r.state === 'suspended' && !closed) (ln.off ??= { over: [], under: [] }).over.push('mybet');
     pl.n++;
     mybetN++;
   }

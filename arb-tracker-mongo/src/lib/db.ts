@@ -258,6 +258,8 @@ export interface PropLine {
   /** Book id -> price. Over, or Yes on a double or triple double. */
   over: Record<string, number>;
   under: Record<string, number>;
+  /** Books whose price on a side is pulled: shown, but not takeable. */
+  off?: { over: string[]; under: string[] };
 }
 export interface PropPlayer {
   key: string;

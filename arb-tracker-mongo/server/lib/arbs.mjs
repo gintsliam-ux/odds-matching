@@ -109,7 +109,8 @@ export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
     const seen = new Set();
     for (const r of brandRows[i] ?? []) {
       const ours = Number(r.current_price);
-      if (!(ours > 1) || r.outcome_no == null || !OURS.includes(r.sportsbook)) continue;
+      // A pulled price is not overs: nobody can take it.
+      if (!(ours > 1) || r.outcome_no == null || !OURS.includes(r.sportsbook) || r.status === 'suspended') continue;
       const f = field.get(keyOf(e.id, r.market_id, r.line, r.outcome_no));
       if (!f || f.n < minBooks || !(ours > f.best)) continue;
       const edge = edgeOf(ours, f.best);
@@ -138,7 +139,7 @@ export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
             if (others.length < minBooks) continue;
             for (const brand of OURS) {
               const ours = prices[brand];
-              if (!(ours > others[0][1])) continue;
+              if (!(ours > others[0][1]) || l.off?.[side]?.includes(brand)) continue;
               const edge = edgeOf(ours, others[0][1]);
               if (edge > MAX_EDGE) continue;
               const vals = others.map((x) => x[1]);
