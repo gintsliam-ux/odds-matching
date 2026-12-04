@@ -199,6 +199,29 @@ function matchesQuery(e: SportEvent, q: string): boolean {
  */
 const RETIRED_FILTER_KEYS = ['sports-odds-desk.filters.v1', 'arb-tracker-mongo.filters.v1'];
 
+/*
+ * A refresh on the same day keeps the filters.
+ *
+ * The reset above is right across days and wrong within one: reloading the
+ * page to shake a stale price loose threw away the two sports and two leagues
+ * just picked. So the filters are remembered for the tab, stamped with the
+ * day they were set on, and come back only while it is still that day. The
+ * next morning, or a new tab, opens on today with nothing filtered as before.
+ * sessionStorage rather than localStorage: it is this tab's, so nothing
+ * another tab or another app on the origin wrote can come back.
+ */
+const BOARD_FILTERS_KEY = 'sports-odds-desk.board-filters.v2';
+interface BoardFilters { day: string; date: string; dateTouched: boolean; sports: string[]; leagues: string[] }
+function savedBoardFilters(today: string): BoardFilters | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(BOARD_FILTERS_KEY) ?? 'null');
+    if (!v || v.day !== today || typeof v.date !== 'string' || !Array.isArray(v.sports) || !Array.isArray(v.leagues)) return null;
+    return { day: v.day, date: v.date, dateTouched: v.dateTouched === true, sports: v.sports.map(String), leagues: v.leagues.map(String) };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * An error a person can read, where what we have is an error a server wrote.
  *
@@ -349,15 +372,25 @@ export default function App() {
     };
   }, [caps.pulse]);
 
-  // --- filters (fresh on every load; see RETIRED_FILTER_KEYS) ---
-  const [sportSel, setSportSel] = useState<string[]>([]);
-  const [leagueSel, setLeagueSel] = useState<string[]>([]);
+  // --- filters (kept for a refresh on the same day, fresh otherwise) ---
+  const [saved] = useState(() => savedBoardFilters(localDay(Date.now())));
+  const [sportSel, setSportSel] = useState<string[]>(saved?.sports ?? []);
+  const [leagueSel, setLeagueSel] = useState<string[]>(saved?.leagues ?? []);
   // The rail is a single day's board — default to today. Clearing the pill
   // widens it back to every fixture we hold. `dateTouched` says whether the
   // date is still that default (follows the calendar) or something the user
   // picked or cleared (left alone).
-  const [date, setDate] = useState(() => localDay(Date.now()));
-  const [dateTouched, setDateTouched] = useState(false);
+  const [date, setDate] = useState(() => saved?.date ?? localDay(Date.now()));
+  const [dateTouched, setDateTouched] = useState(saved?.dateTouched ?? false);
+
+  // Remembered for a refresh on the same day; see BOARD_FILTERS_KEY.
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(BOARD_FILTERS_KEY, JSON.stringify({ day: localDay(Date.now()), date, dateTouched, sports: sportSel, leagues: leagueSel }));
+    } catch {
+      // storage unavailable — the filters simply do not survive a refresh
+    }
+  }, [date, dateTouched, sportSel, leagueSel]);
 
   useEffect(() => {
     try {
