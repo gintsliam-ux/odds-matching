@@ -622,6 +622,21 @@ export async function apiPropClose(fixtureId) {
   return (body.data ?? []).map(canonicalRow);
 }
 
+/**
+ * Our two brands' own markets as the collector on the mini keeps them: every
+ * market type, each brand's own shape, with the price moves. Asked for by the
+ * brand's own event id. Where a started game's Swiftbet prices come from (its
+ * live feed empties the event at the start), and Mybet's moves.
+ */
+export async function apiBrandMarkets({ swift = null, mybet = null } = {}) {
+  if (!swift && !mybet) return { swiftbet: null, mybet: null };
+  const params = {};
+  if (swift) params.swift = String(swift);
+  if (mybet) params.mybet = String(mybet);
+  const body = await cachedDrain(`brandmk:${swift ?? ''}:${mybet ?? ''}`, () => call('brand-markets', params), 60_000);
+  return { swiftbet: body?.swiftbet ?? null, mybet: body?.mybet ?? null };
+}
+
 const FUTURES_TTL_MS = 5 * 60_000;
 const FUTURE_ODDS_TTL_MS = 60_000;
 

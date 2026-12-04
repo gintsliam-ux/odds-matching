@@ -22,6 +22,7 @@
  * which renders a book only when a row carries a price for it.
  */
 import { coll, mirrorConfigured } from './mongo.mjs';
+import { apiBrandMarkets } from './sportApi.mjs';
 import { betsConfigured, betsDb, mybetDb } from './betsMongo.mjs';
 import { parseBetMarket } from './ticker.mjs';
 
@@ -626,7 +627,7 @@ export function mybetStateOf(market, sel) {
   return 'open';
 }
 
-async function mybetMarketRows(eventId, { home, away, sport }) {
+async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()) {
   const db = await mybetDb();
   if (!db || eventId == null) return [];
   /*
@@ -638,7 +639,7 @@ async function mybetMarketRows(eventId, { home, away, sport }) {
    */
   const docs = await db.collection('markets')
     .find({ $or: [{ generationwebEventId: String(eventId) }, { marketKey: { $regex: `^${String(eventId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-` } }] })
-    .project({ _id: 0, name: 1, market_type_code: 1, segment: 1, selections: 1, updated_at: 1, betting_status: 1, display_status: 1 })
+    .project({ _id: 0, name: 1, market_type_code: 1, segment: 1, selections: 1, updated_at: 1, betting_status: 1, display_status: 1, marketKey: 1 })
     .limit(400)
     .toArray()
     .catch(() => []);
@@ -699,6 +700,8 @@ async function mybetMarketRows(eventId, { home, away, sport }) {
         open: num(fixed.opening_price),
         at: d.updated_at ?? null,
         status: mybetStateOf(d, sel),
+        // The moves the collector on the mini has recorded for this selection.
+        flucs: moves.get(`${d.marketKey}|${sel.key}`) ?? [],
       }));
     }
   }
@@ -719,11 +722,41 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
     const db = await betsDb();
     if (!db) return [];
 
-    const [swiftEv, mybetEv, bookAll] = await Promise.all([
+    /*
+     * What the collector on the mini holds for the two events: every market
+     * with its moves. The live feeds are still what is read for a price; this
+     * is the history behind Mybet's, and the whole of Swiftbet's once the game
+     * has started and its feed has emptied the event.
+     */
+    const stored = await apiBrandMarkets({ swift: swiftId, mybet: mybetId }).catch(() => ({ swiftbet: null, mybet: null }));
+    const moves = new Map();
+    for (const m of stored.mybet?.markets ?? []) {
+      for (const x of m.selections ?? []) {
+        const f = (x.flucs ?? []).filter((y) => y?.t && num(y.p) != null).map((y) => ({ p: num(y.p), t: iso(y.t) }));
+        if (f.length) moves.set(`${m.market_key}|${x.key}`, f);
+      }
+    }
+    const [swiftLive, mybetEv, bookAll] = await Promise.all([
       swiftId ? db.collection('events').findOne({ _id: String(swiftId) }).catch(() => null) : null,
       mybetId ? db.collection('mybet_events').findOne({ _id: Number(mybetId) }).catch(() => null) : null,
-      mybetId ? mybetMarketRows(mybetId, { home, away, sport }).catch(() => []) : [],
+      mybetId ? mybetMarketRows(mybetId, { home, away, sport }, moves).catch(() => []) : [],
     ]);
+    /*
+     * Swiftbet with nothing on its event is a game that has started. The
+     * collector's last read is then the price it went off at: the markets it
+     * still listed at that read, not the ones pulled earlier in the day.
+     */
+    let swiftEv = swiftLive;
+    let swiftClosed = false;
+    const kept = (stored.swiftbet?.markets ?? []).filter((m) => !m.gone_at);
+    if (!(swiftLive?.markets?.length) && kept.length) {
+      swiftClosed = true;
+      swiftEv = {
+        teams: swiftLive?.teams?.length ? swiftLive.teams : stored.swiftbet?.event?.teams ?? [],
+        scraped_at: kept.reduce((t, m) => (m.read_at && (!t || new Date(m.read_at) > new Date(t)) ? m.read_at : t), null),
+        markets: kept,
+      };
+    }
 
     const fromEvent = mybetEv ? mybetRows(mybetEv, { home, away, sport }) : [];
     /*
@@ -758,7 +791,8 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
     const extra = book.filter((r) => !covered.has(`${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
 
     return [
-      ...(swiftEv ? swiftRows(swiftEv, { home, away, sport }) : []),
+      // A suspension means nothing on a closing price.
+      ...(swiftEv ? swiftRows(swiftEv, { home, away, sport }).map((r) => (swiftClosed ? { ...r, status: null } : r)) : []),
       ...fromEvent,
       ...extra,
     ];
