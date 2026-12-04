@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BetsTableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { IS_MAIN_SPORT, MAIN_LEAGUES, MAIN_SPORTS, inLeague, type MainSport } from '../lib/leagues';
@@ -428,11 +428,20 @@ const Count = ({ children }: { children: React.ReactNode }) => <span className="
 
 export default function TickerPage() {
   const { user } = useAuth();
+  const [, setParams] = useSearchParams();
   const [bets, setBets] = useState<TickerBet[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [brandParam, setBrand] = useParam('brand', 'all');
   const brand = brandParam as 'all' | 'swiftbet' | 'mybet' | 'multis';
-  const [sport, setSport] = useParam('sport', 'all');
+  /*
+   * Any number of sports at once, comma-separated in the URL; 'all' is none
+   * chosen. A bet passes when it is on any of them.
+   */
+  const [sport] = useParam('sport', 'all');
+  const sportSet = useMemo(() => new Set(sport === 'all' ? [] : sport.split(',').map((x) => x.trim()).filter(Boolean)), [sport]);
+  const inSports = useCallback((b: TickerBet) => sportSet.size === 0 || (b.sport != null && sportSet.has(b.sport)), [sportSet]);
+  // The leagues only mean anything under exactly one sport.
+  const oneSport = sportSet.size === 1 ? [...sportSet][0] : null;
   /*
    * The league, by its chip label, scoped to the sport above it.
    *
@@ -441,13 +450,28 @@ export default function TickerPage() {
    * is only ever read alongside `sport`, and choosing a new sport clears it.
    */
   const [league, setLeague] = useParam('league', 'all');
-  const leagues = IS_MAIN_SPORT.has(sport) ? MAIN_LEAGUES[sport as MainSport] : [];
+  const leagues = oneSport && IS_MAIN_SPORT.has(oneSport) ? MAIN_LEAGUES[oneSport as MainSport] : [];
   const activeLeague = leagues.find((l) => l.label === league) ?? null;
-  const pickSport = (s: string) => {
-    setSport(s);
-    // A league from the sport you just left would filter everything away.
-    setLeague('all');
+  const toggleSport = (sp: string) => {
+    const next = new Set(sportSet);
+    if (next.has(sp)) next.delete(sp);
+    else next.add(sp);
+    setParams((prev) => {
+      const q = new URLSearchParams(prev);
+      if (next.size) q.set('sport', [...next].join(','));
+      else q.delete('sport');
+      // A league from a sport you just left would filter everything away.
+      q.delete('league');
+      return q;
+    }, { replace: true });
   };
+  const clearSports = () => setParams((prev) => {
+    const q = new URLSearchParams(prev);
+    q.delete('sport');
+    q.delete('league');
+    return q;
+  }, { replace: true });
+
   /*
    * Kept as the typed text, not a number. Parsing on every keystroke turns "1."
    * into 1 and then fights the caret when the next character arrives; the value
@@ -590,7 +614,7 @@ export default function TickerPage() {
           const mine = incoming.filter(
             (b) =>
               (brand === 'all' || b.brand === brand) &&
-              (sport === 'all' || b.sport === sport) &&
+              inSports(b) &&
               (kind === 'all' || isProp(b) === (kind === 'prop')) &&
               inStatus(b, status),
           );
@@ -634,7 +658,7 @@ export default function TickerPage() {
       unsubscribe();
     };
     // Refetched when a filter the SERVER applies changes: each is its own feed.
-  }, [brand, kind, sport, status]);
+  }, [brand, kind, sport, status, inSports]);
 
   /*
    * How many bets per sport, and which sports are not one of the eight.
@@ -666,18 +690,18 @@ export default function TickerPage() {
    * empty table you have to click back out of.
    */
   const leagueChips = useMemo(() => {
-    const inSport = bets.filter((b) => b.sport === sport);
+    const inSport = bets.filter((b) => b.sport === oneSport);
     return leagues
       .map((l) => ({ league: l, n: inSport.filter((b) => inLeague(b, l)).length }))
       .filter(({ league: l, n }) => n > 0 || l.label === league);
-  }, [bets, sport, leagues, league]);
+  }, [bets, oneSport, leagues, league]);
 
   const shown = useMemo(
     () =>
       bets.filter(
         (b) =>
           (brand === 'all' || b.brand === brand) &&
-          (sport === 'all' || b.sport === sport) &&
+          inSports(b) &&
           (!activeLeague || inLeague(b, activeLeague)) &&
           (kind === 'all' || isProp(b) === (kind === 'prop')) &&
           // A missing stake is not a small stake — it fails the filter rather
@@ -687,7 +711,7 @@ export default function TickerPage() {
           inStatus(b, status) &&
           hasTag(b, tagSet),
       ),
-    [bets, brand, sport, activeLeague, kind, minStake, onlyOut, outMargin, status, tagSet],
+    [bets, brand, inSports, activeLeague, kind, minStake, onlyOut, outMargin, status, tagSet],
   );
 
   /*
@@ -702,7 +726,7 @@ export default function TickerPage() {
     const base = bets.filter(
       (b) =>
         (brand === 'all' || b.brand === brand) &&
-        (sport === 'all' || b.sport === sport) &&
+        inSports(b) &&
         (!activeLeague || inLeague(b, activeLeague)),
     );
     const c = new Map<string, number>();
@@ -722,32 +746,32 @@ export default function TickerPage() {
         settled: base.filter((b) => inStatus(b, 'settled')).length,
       },
     };
-  }, [bets, brand, sport, activeLeague, tagSet]);
+  }, [bets, brand, inSports, activeLeague, tagSet]);
 
   // Markets against props, over what the brand, sport and league leave.
   const kindCounts = useMemo(() => {
     const base = bets.filter(
       (b) =>
         (brand === 'all' || b.brand === brand) &&
-        (sport === 'all' || b.sport === sport) &&
+        inSports(b) &&
         (!activeLeague || inLeague(b, activeLeague)),
     );
     const prop = base.filter(isProp).length;
     return { all: base.length, market: base.length - prop, prop };
-  }, [bets, brand, sport, activeLeague]);
+  }, [bets, brand, inSports, activeLeague]);
 
   // What is switched on, for the one button that switches it all off.
   const activeFilters =
     (brand !== 'all' ? 1 : 0) + (kind !== 'all' ? 1 : 0) + (sport !== 'all' ? 1 : 0) + (league !== 'all' ? 1 : 0) +
     (status !== 'all' ? 1 : 0) + (tagSet.size ? 1 : 0) + (minStake > 0 ? 1 : 0) + (view !== defaultView ? 1 : 0);
-  const [, setParams] = useSearchParams();
   // In one write: the setters each rebuild the URL, and six in a row race.
   const clearFilters = () => setParams({}, { replace: true });
   // The tag menu shuts when the click lands anywhere else.
   const tagMenu = useRef<HTMLDetailsElement>(null);
+  const sportMenu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const shut = (e: MouseEvent) => {
-      if (tagMenu.current?.open && !tagMenu.current.contains(e.target as Node)) tagMenu.current.open = false;
+      for (const m of [tagMenu.current, sportMenu.current]) if (m?.open && !m.contains(e.target as Node)) m.open = false;
     };
     document.addEventListener('mousedown', shut);
     return () => document.removeEventListener('mousedown', shut);
@@ -772,7 +796,7 @@ export default function TickerPage() {
     const base = bets.filter(
       (b) =>
         (brand === 'all' || b.brand === brand) &&
-        (sport === 'all' || b.sport === sport) &&
+        inSports(b) &&
         (!activeLeague || inLeague(b, activeLeague)),
     );
     return {
@@ -782,7 +806,7 @@ export default function TickerPage() {
       comparable: base.filter((b) => overFair(b).fair != null).length,
       byMargin: OUT_MARGINS.map((m) => base.filter((b) => overTheOdds(b, m)).length),
     };
-  }, [bets, brand, sport, activeLeague]);
+  }, [bets, brand, inSports, activeLeague]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -915,21 +939,31 @@ export default function TickerPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={sport}
-              onChange={(e) => pickSport(e.target.value)}
-              aria-label="Sport"
-              className={`${MENU} ${sport !== 'all' ? MENU_ON : ''}`}
-            >
-              <option value="all">All sports</option>
-              {MAIN_SPORTS.map((sp) => (
-                <option key={sp} value={sp}>{sport === 'all' ? `${sp} (${bySport.get(sp) ?? 0})` : sp}</option>
-              ))}
-              {other.map(([sp, n]) => (
-                <option key={sp} value={sp}>{sport === 'all' ? `${sp} (${n})` : sp}</option>
-              ))}
-              {sport !== 'all' && !IS_MAIN_SPORT.has(sport) && !other.some(([sp]) => sp === sport) && <option value={sport}>{sport}</option>}
-            </select>
+{/* Sports: any number at once. The eight main ones hold their places; the rest follow by count. */}
+            <details className="relative" ref={sportMenu}>
+              <summary className={`${MENU} flex cursor-pointer list-none items-center gap-1.5 ${sportSet.size ? MENU_ON : ''}`}>
+                {sportSet.size === 0 ? 'All sports' : sportSet.size === 1 ? oneSport : `${sportSet.size} sports`}
+                <ChevronDown size={12} className="opacity-60" />
+              </summary>
+              <div className="absolute left-0 top-full z-30 mt-1 max-h-80 w-60 overflow-y-auto rounded-lg border border-surface-border bg-surface-raised p-1 shadow-xl">
+                <button type="button" onClick={clearSports} className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-slate-400 hover:bg-white/5">
+                  All sports
+                  {sportSet.size > 0 && <span className="text-slate-600">clear</span>}
+                </button>
+                {[
+                  ...MAIN_SPORTS.map((sp) => [sp, bySport.get(sp) ?? 0] as [string, number]),
+                  ...other,
+                  ...[...sportSet].filter((sp) => !IS_MAIN_SPORT.has(sp) && !other.some(([o]) => o === sp)).map((sp) => [sp, 0] as [string, number]),
+                ].map(([sp, n]) => (
+                  <label key={sp} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-white/5">
+                    <input type="checkbox" checked={sportSet.has(sp)} onChange={() => toggleSport(sp)} className="accent-emerald-500" />
+                    <span className="min-w-0 flex-1 truncate">{sp}</span>
+                    {/* Once narrowed, the feed holds only the chosen sports: the others' counts are not known. */}
+                    {(sportSet.size === 0 || sportSet.has(sp)) && <span className="tabular-nums text-slate-600">{n}</span>}
+                  </label>
+                ))}
+              </div>
+            </details>
             {/* Only under a chosen sport, and only the leagues with bets on them. */}
             {leagueChips.length > 0 && (
               <select

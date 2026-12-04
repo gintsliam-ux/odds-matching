@@ -2256,7 +2256,9 @@ export async function betTicker(filters = {}) {
   const brand = ['swiftbet', 'mybet', 'multis'].includes(filters.brand) ? filters.brand : null;
   const kind = ['market', 'prop'].includes(filters.kind) ? filters.kind : null;
   const status = ['open', 'settled'].includes(filters.status) ? filters.status : null;
-  const sport = filters.sport && filters.sport !== 'all' ? String(filters.sport) : null;
+  // One sport or several, comma-separated; a bet on any of them passes.
+  const sports = String(filters.sport ?? '').split(',').map((x) => x.trim()).filter((x) => x && x !== 'all');
+  const sport = sports.length ? sports : null;
   const filtered = Boolean(brand || kind || status || sport);
   const depth = filtered ? LIMIT * FILTER_DEPTH : LIMIT;
 
@@ -2274,7 +2276,7 @@ export async function betTicker(filters = {}) {
     .sort((a, b) => String(b.placedAt).localeCompare(String(a.placedAt)));
   if (brand) rows = rows.filter((b) => b.brand === brand);
   if (status) rows = rows.filter((b) => (status === 'open' ? !b.settled && !b.rejected : b.settled === true && !b.rejected));
-  if (sport) rows = rows.filter((b) => sportMatches(b.sport, sport));
+  if (sport) rows = rows.filter((b) => sport.some((w) => sportMatches(b.sport, w)));
   if (kind) {
     // The market is only settled once the lead segment is classified (see the
     // note below), so that pass runs over the candidates first.

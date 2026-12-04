@@ -139,7 +139,9 @@ const ROUTES = {
   'GET /api/ticker': (url) => {
     // Narrowed before the cut, so each combination is a feed of its own.
     const q = (k) => (url.searchParams.get(k) ?? '').slice(0, 40);
-    const f = { brand: q('brand'), kind: q('type'), sport: q('sport'), status: q('status') };
+    // Sorted, so two sports chosen in either order are one feed and one cache entry.
+    const sports = (url.searchParams.get('sport') ?? '').slice(0, 300).split(',').map((x) => x.trim()).filter(Boolean).sort().join(',');
+    const f = { brand: q('brand'), kind: q('type'), sport: sports, status: q('status') };
     const key = [f.brand, f.kind, f.sport, f.status].join('|');
     if (key === '|||') return cached('ticker', TTL.bets, () => betTicker(), { maxStaleMs: 60_000 });
     return cached(`ticker:${key}`, TTL.bets, () => betTicker(f), { maxStaleMs: 60_000 });
