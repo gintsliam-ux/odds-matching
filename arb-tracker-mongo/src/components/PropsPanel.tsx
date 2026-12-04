@@ -107,8 +107,9 @@ function PlayerRows({
         </td>
       </tr>
       {open && rows.map((row, i) => {
-        const field = Object.entries(row.prices).filter(([b]) => !OURS.has(b));
-        const best = field.reduce<[string, number] | null>((t, e) => (!t || e[1] > t[1] ? e : t), null);
+        // The biggest price on the row, whoever has it. Ours counts: when
+        // Swiftbet or Mybet is top of the market that is the thing to see.
+        const best = Object.entries(row.prices).reduce<[string, number] | null>((t, e) => (!t || e[1] > t[1] ? e : t), null);
         const bestBrand = best ? brandById(best[0]) : undefined;
         const cellBg = row.main ? `bg-surface-raised ${PICKEM_TINT}` : 'bg-surface-raised';
         return (
@@ -136,7 +137,7 @@ function PlayerRows({
             </td>
             {books.map((b) => {
               const p = row.prices[b];
-              const isBest = p != null && best != null && !OURS.has(b) && p === best[1];
+              const isBest = p != null && best != null && p === best[1];
               // The same card the Markets tab raises: open, moves, close.
               const detail = p != null ? history?.[row.key]?.[b] : undefined;
               const show = (el: HTMLTableCellElement) =>
