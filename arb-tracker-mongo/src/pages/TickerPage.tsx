@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BetsTableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { IS_MAIN_SPORT, MAIN_LEAGUES, MAIN_SPORTS, inLeague, type MainSport } from '../lib/leagues';
 import { SignOut } from '../components/SignOut';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Gift, Loader2, Radio } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ChevronDown, Gift, Loader2, Radio, X } from 'lucide-react';
 import { fetchTicker, subscribeTicker, type TickerBet } from '../lib/db';
 import { useAuth } from '../lib/useAuth';
 import { BookmakerLogo } from '../components/BookmakerLogo';
@@ -369,6 +369,63 @@ function bookColumns(bets: TickerBet[]): string[] {
  * both paths and costs nothing on 200 rows.
  */
 
+/*
+ * A bet on a player rather than on the game.
+ *
+ * Read off the market's wording, because the feed carries the market as each
+ * brand wrote it and no flag: "points - Max Christie", "Player rebounds over
+ * under …", "First Touchdown", "Anytime Goalscorer". The stat words are only
+ * taken as a prop when they are not a team's ("total points", "1st quarter
+ * points"), which is what the leading alternatives rule out.
+ */
+const PROP_RE = new RegExp(
+  [
+    '^player\\b',
+    '\\b(rebounds|assists|three pointers|threes|steals|blocks|double double|triple double|receptions|disposals|kicking points|field goals)\\b',
+    '\\b(pass|passing|passes|rush|rushing|receive|receiving)\\b',
+    '\\b(touchdowns?|goal ?scorer|try ?scorer|scorer|player to score|to score a (goal|try))\\b',
+    '^points( over/under)? [-+]',
+    '^points \\+',
+  ].join('|'),
+  'i',
+);
+function isProp(b: TickerBet): boolean {
+  const m = String(b.market ?? '');
+  if (/\b(team|total|quarter|half|match|race to|both teams)\b/i.test(m) && !/\bplayer\b|touchdown|scorer/i.test(m)) return false;
+  return PROP_RE.test(m);
+}
+
+const MENU = 'rounded-md border border-surface-border bg-surface-raised/40 px-2.5 py-1 text-xs text-slate-300 outline-none transition hover:border-slate-600';
+const MENU_ON = 'border-emerald-500/50 text-emerald-200';
+
+/** A labelled group of buttons that are one choice. */
+function Seg({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className="text-[10px] font-medium uppercase tracking-wider text-slate-600">{label}</span>
+      <span className="flex items-center gap-0.5 rounded-lg border border-surface-border bg-surface-raised/40 p-0.5">{children}</span>
+    </span>
+  );
+}
+function SegButton({
+  on, onClick, title, tone = 'plain', children,
+}: { on: boolean; onClick: () => void; title?: string; tone?: 'plain' | 'rose'; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-pressed={on}
+      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+        on ? (tone === 'rose' ? 'bg-rose-500/15 text-rose-300' : 'bg-white/10 text-slate-100') : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+const Count = ({ children }: { children: React.ReactNode }) => <span className="ml-1.5 tabular-nums opacity-60">{children}</span>;
+
 export default function TickerPage() {
   const { user } = useAuth();
   const [bets, setBets] = useState<TickerBet[]>([]);
@@ -422,6 +479,12 @@ export default function TickerPage() {
    * Open, settled, or both. A rejected bet is neither -- it was never on --
    * so it shows only under "All".
    */
+  /*
+   * Markets or props. A prop is a bet on a player; the feed does not flag one,
+   * so it is read off the market's wording (see isProp).
+   */
+  const [kindParam, setKind] = useParam('type', 'all');
+  const kind = kindParam as 'all' | 'market' | 'prop';
   const [statusParam, setStatus] = useParam('status', 'all');
   const status = statusParam as 'all' | 'open' | 'settled';
   /*
@@ -602,6 +665,7 @@ export default function TickerPage() {
           (brand === 'all' || b.brand === brand) &&
           (sport === 'all' || b.sport === sport) &&
           (!activeLeague || inLeague(b, activeLeague)) &&
+          (kind === 'all' || isProp(b) === (kind === 'prop')) &&
           // A missing stake is not a small stake — it fails the filter rather
           // than being counted as zero and silently dropped at every threshold.
           (minStake === 0 || (typeof b.stake === 'number' && b.stake >= minStake)) &&
@@ -609,7 +673,7 @@ export default function TickerPage() {
           inStatus(b, status) &&
           hasTag(b, tagSet),
       ),
-    [bets, brand, sport, activeLeague, minStake, onlyOut, outMargin, status, tagSet],
+    [bets, brand, sport, activeLeague, kind, minStake, onlyOut, outMargin, status, tagSet],
   );
 
   /*
@@ -645,6 +709,35 @@ export default function TickerPage() {
       },
     };
   }, [bets, brand, sport, activeLeague, tagSet]);
+
+  // Markets against props, over what the brand, sport and league leave.
+  const kindCounts = useMemo(() => {
+    const base = bets.filter(
+      (b) =>
+        (brand === 'all' || b.brand === brand) &&
+        (sport === 'all' || b.sport === sport) &&
+        (!activeLeague || inLeague(b, activeLeague)),
+    );
+    const prop = base.filter(isProp).length;
+    return { all: base.length, market: base.length - prop, prop };
+  }, [bets, brand, sport, activeLeague]);
+
+  // What is switched on, for the one button that switches it all off.
+  const activeFilters =
+    (brand !== 'all' ? 1 : 0) + (kind !== 'all' ? 1 : 0) + (sport !== 'all' ? 1 : 0) + (league !== 'all' ? 1 : 0) +
+    (status !== 'all' ? 1 : 0) + (tagSet.size ? 1 : 0) + (minStake > 0 ? 1 : 0) + (view !== defaultView ? 1 : 0);
+  const [, setParams] = useSearchParams();
+  // In one write: the setters each rebuild the URL, and six in a row race.
+  const clearFilters = () => setParams({}, { replace: true });
+  // The tag menu shuts when the click lands anywhere else.
+  const tagMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const shut = (e: MouseEvent) => {
+      if (tagMenu.current?.open && !tagMenu.current.contains(e.target as Node)) tagMenu.current.open = false;
+    };
+    document.addEventListener('mousedown', shut);
+    return () => document.removeEventListener('mousedown', shut);
+  }, []);
 
   const columns = useMemo(() => bookColumns(bets), [bets]);
 
@@ -728,277 +821,166 @@ export default function TickerPage() {
           </span>
         </div>
 
-        <div className="mt-3 flex min-w-0 flex-col gap-1.5">
-          <div role="group" aria-label="Filter" className="flex flex-wrap items-center gap-1.5">
-            {(['all', 'swiftbet', 'mybet', 'multis'] as const).map((b) => (
-              <button
-                key={b}
-                type="button"
-                onClick={() => setBrand(b)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  brand === b
-                    ? 'bg-white/10 text-slate-100'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-              >
-                {b === 'all' ? 'All brands' : BRAND_LABEL[b]}
-                <span className="ml-1.5 tabular-nums opacity-60">{counts[b] ?? 0}</span>
-              </button>
-            ))}
-            <span className="mx-1 h-4 w-px bg-surface-border" />
-            <button
-              type="button"
-              onClick={() => pickSport('all')}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                sport === 'all'
-                  ? 'bg-white/10 text-slate-100'
-                  : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-              }`}
-            >
-              All sports
-            </button>
-            {/*
-              * The eight, always, in alphabetical order — see MAIN_SPORTS.
-              *
-              * Shown even with nothing struck on them, which is the whole
-              * point of a fixed list: the chip for the sport you want is in
-              * the same place every time you look, instead of moving as the
-              * feed re-sorts itself by count. One with no bets is dimmed and
-              * still clickable; the empty table it gives you is the honest
-              * answer to "has anything gone through on the NFL".
-              */}
-            {MAIN_SPORTS.map((s) => {
-              const n = bySport.get(s) ?? 0;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => pickSport(s)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    sport === s
-                      ? 'bg-white/10 text-slate-100'
-                      : n === 0
-                        ? 'text-slate-700 hover:bg-white/5 hover:text-slate-400'
-                        : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                  }`}
+        {/*
+          * The filters, in two rows that stay two rows.
+          *
+          * This was a strip of chips that wrapped to seven lines: every sport
+          * and every risk tag was a chip of its own, around fifty of them, and
+          * the four choices that are actually toggled all day (whose bet, what
+          * kind, over the odds or not, open or settled) were lost among them.
+          * Those four are the top row, each a labelled group. Everything with a
+          * long tail of values — sport, league, tag — is a menu on the second
+          * row, beside the stake box, with what is switched on spelled out and
+          * one button to clear it.
+          */}
+        <div className="mt-3 flex min-w-0 flex-col gap-2">
+          <div role="group" aria-label="Filter" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Seg label="Brand">
+              {(['all', 'swiftbet', 'mybet', 'multis'] as const).map((b) => (
+                <SegButton key={b} on={brand === b} onClick={() => setBrand(b)}>
+                  {b === 'all' ? 'All' : BRAND_LABEL[b]}
+                  <Count>{counts[b] ?? 0}</Count>
+                </SegButton>
+              ))}
+            </Seg>
+            <Seg label="Type">
+              {(['all', 'market', 'prop'] as const).map((k) => (
+                <SegButton
+                  key={k}
+                  on={kind === k}
+                  onClick={() => setKind(k)}
+                  title={k === 'prop' ? 'Bets on a player: points, rebounds, touchdowns, scorers and the like.' : k === 'market' ? 'Bets on the game: winner, line, total and the rest.' : 'Every bet.'}
                 >
-                  {s}
-                  <span className="ml-1.5 tabular-nums opacity-60">{n}</span>
-                </button>
-              );
-            })}
-            {/* Whatever else the feed is carrying, as the whole row used to be. */}
-            {other.length > 0 && <span className="mx-1 h-4 w-px bg-surface-border" />}
-            {other.map(([s, n]) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => pickSport(s)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  sport === s
-                    ? 'bg-white/10 text-slate-100'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-              >
-                {s}
-                <span className="ml-1.5 tabular-nums opacity-60">{n}</span>
-              </button>
-            ))}
-            <span className="mx-1 h-4 w-px bg-surface-border" />
-            {/* Over the odds, or everything. The one on the left is the default
-                for a trading account. */}
-            {([true, false] as const).map((v) => (
-              <button
-                key={String(v)}
-                type="button"
-                onClick={() => setOnlyOut(v)}
-                title={
-                  v
-                    ? 'Only bets struck ABOVE the fair price — the market with the margin divided out, Pinnacle where it priced the market and the blend otherwise. A bet can be under every book on the row and still be over the fair.'
-                    : 'Every bet on the feed.'
-                }
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  onlyOut === v
-                    ? 'bg-rose-500/15 text-rose-300'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-              >
-                {v ? 'Overs' : 'All'}
-                <span className="ml-1.5 tabular-nums opacity-60">
-                  {v ? outCounts.byMargin[0] : bets.length}
-                </span>
-              </button>
-            ))}
+                  {k === 'all' ? 'All' : k === 'market' ? 'Markets' : 'Props'}
+                  <Count>{kindCounts[k]}</Count>
+                </SegButton>
+              ))}
+            </Seg>
+            <Seg label="Price">
+              {([false, true] as const).map((v) => (
+                <SegButton
+                  key={String(v)}
+                  on={onlyOut === v}
+                  tone={v ? 'rose' : 'plain'}
+                  onClick={() => setOnlyOut(v)}
+                  title={v ? 'Only bets struck ABOVE the fair price: the market with the margin divided out, Pinnacle where it priced the market and the blend otherwise.' : 'Every bet on the feed.'}
+                >
+                  {v ? 'Overs' : 'All'}
+                  <Count>{v ? outCounts.byMargin[0] : bets.length}</Count>
+                </SegButton>
+              ))}
+              {onlyOut && OUT_MARGINS.filter((m) => m > 0).map((m) => (
+                <SegButton key={m} on={outMargin === m} onClick={() => setOutMargin(outMargin === m ? 0 : m)} title={`Only bets at least ${m}% over the fair price`}>
+                  ≥{m}%
+                  <Count>{outCounts.byMargin[OUT_MARGINS.indexOf(m)]}</Count>
+                </SegButton>
+              ))}
+            </Seg>
             {onlyOut && (
-              <>
-                {OUT_MARGINS.map((m, i) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setOutMargin(m)}
-                    className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition ${
-                      outMargin === m
-                        ? 'bg-white/10 text-slate-100'
-                        : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                    }`}
-                  >
-                    {m === 0 ? 'any' : `≥${m}%`}
-                    <span className="ml-1 tabular-nums opacity-60">{outCounts.byMargin[i]}</span>
-                  </button>
-                ))}
-                <span
-                  className="text-xs text-slate-600"
-                  title="Bets with a fair price to answer to. The rest are unjudged — the market was not complete enough to divide to 100%, usually a book having pulled one side."
-                >
-                  of {outCounts.comparable} judgeable
-                </span>
-              </>
-            )}
-            <span className="mx-1 h-4 w-px bg-surface-border" />
-            <label
-              className="flex items-center gap-1.5 text-xs text-slate-600"
-              title="Stake on the bet, before any bonus. Blank shows everything."
-            >
-              stake ≥
-              <span className="relative">
-                <span className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 text-slate-600">
-                  $
-                </span>
-                <input
-                  value={stakeText}
-                  onChange={(e) => setStakeText(e.target.value.replace(/[^\d.]/g, ''))}
-                  inputMode="decimal"
-                  placeholder="0"
-                  aria-label="Minimum stake"
-                  className={`w-20 rounded-md border bg-surface-raised/40 py-1 pl-4 pr-1.5 text-xs tabular-nums text-slate-100 outline-none placeholder:text-slate-600 ${
-                    minStake > 0 ? 'border-emerald-500/40' : 'border-surface-border'
-                  }`}
-                />
-              </span>
-              {minStake > 0 && (
-                <span className="tabular-nums text-slate-500">{shown.length}</span>
-              )}
-            </label>
-            <span className="mx-1 h-4 w-px bg-surface-border" />
-            {(['all', 'open', 'settled'] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatus(s)}
-                title={
-                  s === 'open'
-                    ? 'Bets still running: not resulted, cancelled or rejected.'
-                    : s === 'settled'
-                      ? 'Bets that have been resulted, cancelled or refunded.'
-                      : 'Open, settled and rejected bets.'
-                }
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  status === s
-                    ? 'bg-white/10 text-slate-100'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
+              <span
+                className="-ml-2 text-xs text-slate-600"
+                title="Bets with a fair price to answer to. The rest are unjudged: the market was not complete enough to divide to 100%, usually a book having pulled one side."
               >
-                {s === 'all' ? 'Any status' : s === 'open' ? 'Open' : 'Settled'}
-                <span className="ml-1.5 tabular-nums opacity-60">{statusCounts[s]}</span>
-              </button>
-            ))}
+                of {outCounts.comparable} judgeable
+              </span>
+            )}
+            <Seg label="Status">
+              {(['all', 'open', 'settled'] as const).map((st) => (
+                <SegButton
+                  key={st}
+                  on={status === st}
+                  onClick={() => setStatus(st)}
+                  title={st === 'open' ? 'Bets still running: not resulted, cancelled or rejected.' : st === 'settled' ? 'Bets that have been resulted, cancelled or refunded.' : 'Open, settled and rejected bets.'}
+                >
+                  {st === 'all' ? 'Any' : st === 'open' ? 'Open' : 'Settled'}
+                  <Count>{statusCounts[st]}</Count>
+                </SegButton>
+              ))}
+            </Seg>
           </div>
 
-          {/*
-            * The users' risk tags, on a line of their own for the same reason
-            * the leagues have one: there can be a dozen, and run in beside the
-            * sports they would read as more sports. Any number can be on at
-            * once; a bet is kept when its user carries any of them.
-            */}
-          {(tagChips.length > 0 || tagSet.size > 0) && (
-            <div role="group" aria-label="User tag" className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setTagParam('')}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  tagSet.size === 0
-                    ? 'bg-white/10 text-slate-100'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-              >
-                All tags
-              </button>
-              {tagChips.map(([t, n]) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => toggleTag(t)}
-                  aria-pressed={tagSet.has(t)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    tagSet.has(t)
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                  }`}
-                >
-                  {t}
-                  <span className="ml-1.5 tabular-nums opacity-60">{n}</span>
-                </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={sport}
+              onChange={(e) => pickSport(e.target.value)}
+              aria-label="Sport"
+              className={`${MENU} ${sport !== 'all' ? MENU_ON : ''}`}
+            >
+              <option value="all">All sports</option>
+              {MAIN_SPORTS.map((sp) => (
+                <option key={sp} value={sp}>{sp} ({bySport.get(sp) ?? 0})</option>
               ))}
-              <button
-                type="button"
-                onClick={() => toggleTag(NO_TAG)}
-                aria-pressed={tagSet.has(NO_TAG)}
-                title="Bets from users with no tag."
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  tagSet.has(NO_TAG)
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-              >
-                No tag
-                <span className="ml-1.5 tabular-nums opacity-60">{untagged}</span>
-              </button>
-            </div>
-          )}
-
-          {/*
-            * The leagues of the sport above, on their own line.
-            *
-            * A second row rather than more chips on the first: the leagues
-            * only mean anything under a chosen sport, and run in beside the
-            * brands they would read as another twenty sports. The row is
-            * absent until a sport is picked, so the strip is the height it
-            * always was until you ask for it.
-            *
-            * Only the leagues with bets on them — see leagueChips — and the
-            * one already selected, which stays so the chip cannot disappear
-            * from under the pointer when the feed turns over.
-            */}
-          {leagueChips.length > 0 && (
-            <div role="group" aria-label="League" className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLeague('all')}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  league === 'all'
-                    ? 'bg-white/10 text-slate-100'
-                    : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-              >
-                All leagues
-              </button>
-              {leagueChips.map(({ league: l, n }) => (
-                <button
-                  key={l.label}
-                  type="button"
-                  onClick={() => setLeague(l.label)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    league === l.label
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                  }`}
-                >
-                  {l.label}
-                  <span className="ml-1.5 tabular-nums opacity-60">{n}</span>
-                </button>
+              {other.map(([sp, n]) => (
+                <option key={sp} value={sp}>{sp} ({n})</option>
               ))}
-            </div>
-          )}
+              {sport !== 'all' && !IS_MAIN_SPORT.has(sport) && !other.some(([sp]) => sp === sport) && <option value={sport}>{sport} (0)</option>}
+            </select>
+            {/* Only under a chosen sport, and only the leagues with bets on them. */}
+            {leagueChips.length > 0 && (
+              <select
+                value={league}
+                onChange={(e) => setLeague(e.target.value)}
+                aria-label="League"
+                className={`${MENU} ${league !== 'all' ? MENU_ON : ''}`}
+              >
+                <option value="all">All leagues</option>
+                {leagueChips.map(({ league: l, n }) => (
+                  <option key={l.label} value={l.label}>{l.label} ({n})</option>
+                ))}
+              </select>
+            )}
+            {/*
+              * The users' risk tags: any number at once, a bet kept when its
+              * user carries any of them. Two dozen of them, so a menu.
+              */}
+            {(tagChips.length > 0 || tagSet.size > 0) && (
+              <details className="relative" ref={tagMenu}>
+                <summary className={`${MENU} flex cursor-pointer list-none items-center gap-1.5 ${tagSet.size ? MENU_ON : ''}`}>
+                  {tagSet.size === 0 ? 'All tags' : tagSet.size === 1 ? ([...tagSet][0] === NO_TAG ? 'No tag' : [...tagSet][0]) : `${tagSet.size} tags`}
+                  <ChevronDown size={12} className="opacity-60" />
+                </summary>
+                <div className="absolute left-0 top-full z-30 mt-1 max-h-80 w-72 overflow-y-auto rounded-lg border border-surface-border bg-surface-raised p-1 shadow-xl">
+                  <button type="button" onClick={() => setTagParam('')} className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-slate-400 hover:bg-white/5">
+                    All tags
+                    {tagSet.size > 0 && <span className="text-slate-600">clear</span>}
+                  </button>
+                  {[...tagChips, [NO_TAG, untagged] as [string, number]].map(([t, n]) => (
+                    <label key={t} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-slate-300 hover:bg-white/5">
+                      <input type="checkbox" checked={tagSet.has(t)} onChange={() => toggleTag(t)} className="accent-emerald-500" />
+                      <span className="min-w-0 flex-1 truncate">{t === NO_TAG ? 'No tag' : t}</span>
+                      <span className="tabular-nums text-slate-600">{n}</span>
+                    </label>
+                  ))}
+                </div>
+              </details>
+            )}
+            <label
+              className={`${MENU} flex items-center gap-1.5 ${minStake > 0 ? MENU_ON : ''}`}
+              title="Stake on the bet, before any bonus. Blank shows everything."
+            >
+              <span className="text-slate-500">Stake ≥ $</span>
+              <input
+                value={stakeText}
+                onChange={(e) => setStakeText(e.target.value.replace(/[^\d.]/g, ''))}
+                inputMode="decimal"
+                placeholder="0"
+                aria-label="Minimum stake"
+                className="w-14 bg-transparent tabular-nums text-slate-100 outline-none placeholder:text-slate-600"
+              />
+            </label>
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-500 transition hover:bg-white/5 hover:text-slate-200"
+              >
+                <X size={12} /> Clear {activeFilters} filter{activeFilters === 1 ? '' : 's'}
+              </button>
+            )}
+            <span className="ml-auto text-xs tabular-nums text-slate-500">
+              <b className="font-semibold text-slate-300">{shown.length}</b> of {bets.length} bets
+            </span>
+          </div>
         </div>
       </header>
 
