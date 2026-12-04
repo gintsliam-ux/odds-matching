@@ -1779,7 +1779,17 @@ export function pickByName(rows, name) {
   // "Tampines (Sgp)": swiftbet tags a club with its country, which is no part
   // of the name the surface holds ("Tampines Rovers").
   const bare = String(name ?? '').replace(COUNTRY_TAG, '');
-  for (const n of bare && bare !== name ? [name, bare] : [name]) {
+  /*
+   * "Cal St. Bakersfield" for Cal State Bakersfield. Mybet abbreviates State,
+   * the surface writes it out, and "st" against "state" is a different word to
+   * every test below — so a handicap on a game the site prices from eight
+   * books showed a row of dashes. "St." is also Saint ("St. John's"), so both
+   * readings are tried; each still has to pick out one selection to stand.
+   */
+  const spelled = /\bst\b\.?/i.test(bare)
+    ? [bare.replace(/\bst\b\.?/gi, 'State'), bare.replace(/\bst\b\.?/gi, 'Saint')]
+    : [];
+  for (const n of [...(bare && bare !== name ? [name, bare] : [name]), ...spelled]) {
     const strict = rows.filter((r) => sameSelection(r.selection, n));
     if (strict.length) return strict;
     const loose = rows.filter((r) => surnameSubset(r.selection, n));
