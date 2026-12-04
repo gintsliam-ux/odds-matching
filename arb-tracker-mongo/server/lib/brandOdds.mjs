@@ -742,14 +742,20 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
       mybetId ? mybetMarketRows(mybetId, { home, away, sport }, moves).catch(() => []) : [],
     ]);
     /*
-     * Swiftbet with nothing on its event is a game that has started. The
-     * collector's last read is then the price it went off at: the markets it
-     * still listed at that read, not the ones pulled earlier in the day.
+     * Once a Swiftbet game has started, the collector's last read is the price
+     * it went off at: the markets it still listed at that read, not the ones
+     * pulled earlier in the day. The collector stops reading at the start, and
+     * the feed does not — it goes on carrying the event through the game and
+     * for hours after (Breakers v Melbourne still listed 193 markets three
+     * hours on), then empties it. So a started game reads the stored copy, and
+     * so does any event the feed has nothing left on.
      */
     let swiftEv = swiftLive;
     let swiftClosed = false;
     const kept = (stored.swiftbet?.markets ?? []).filter((m) => !m.gone_at);
-    if (!(swiftLive?.markets?.length) && kept.length) {
+    const swiftStart = Date.parse(stored.swiftbet?.event?.start ?? swiftLive?.start_date ?? '');
+    const swiftStarted = Number.isFinite(swiftStart) && swiftStart <= Date.now();
+    if ((swiftStarted || !(swiftLive?.markets?.length)) && kept.length) {
       swiftClosed = true;
       swiftEv = {
         teams: swiftLive?.teams?.length ? swiftLive.teams : stored.swiftbet?.event?.teams ?? [],
