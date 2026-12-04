@@ -72,7 +72,22 @@ const MYBET_PROP = {
   'players-target-points': { market: 'Player Points', base: 1010, first: 10, max: 60 },
   'players-target-rebounds': { market: 'Player Rebounds', base: 1102, first: 2, max: 20 },
   'players-target-assists': { market: 'Player Assists', base: 1202, first: 2, max: 20 },
+  // The NFL's ladders carry the yards themselves: 5250 is 250+ passing, 7050
+  // is 50+ receiving, 8030 is 30+ rushing. Read off one game's book, where the
+  // prices step the way those rungs would (Mahomes 250+ at 2.00, 300+ at 4.50).
+  'passing-yards-target': { market: 'Player Passing Yards', base: 5000, first: 0, max: 600, min: 50 },
+  'receiving-yards-target': { market: 'Player Receiving Yards', base: 7000, first: 0, max: 300, min: 5 },
+  'rushing-yards-target': { market: 'Player Rushing Yards', base: 8000, first: 0, max: 300, min: 5 },
+  // One market each, no ladder: anytime is 1+, and its own 2+.
+  'touchdown-scorer-anytime': { market: 'Player Touchdowns', rung: 1 },
+  'touchdown-scorer-2-plus': { market: 'Player Touchdowns', rung: 2 },
 };
+/** The rung a Mybet market stands for, or null when its display order is not one. */
+function mybetRung(def, order) {
+  if (def.rung != null) return def.rung;
+  const rung = def.first + (Number(order) - def.base);
+  return Number.isInteger(rung) && rung >= (def.min ?? def.first) && rung <= def.max ? rung : null;
+}
 async function mybetPropRows(fixtureId) {
   if (!betsConfigured) return [];
   try {
@@ -86,8 +101,8 @@ async function mybetPropRows(fixtureId) {
     const out = [];
     for (const d of docs) {
       const def = MYBET_PROP[d.market_type_code];
-      const rung = def.first + (Number(d.display_order) - def.base);
-      if (!Number.isInteger(rung) || rung < def.first || rung > def.max) continue;
+      const rung = mybetRung(def, d.display_order);
+      if (rung == null) continue;
       for (const x of d.selections ?? []) {
         const role = String(x.role ?? '');
         out.push({
