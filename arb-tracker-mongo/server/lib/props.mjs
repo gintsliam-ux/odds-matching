@@ -1,7 +1,7 @@
 import { apiPropOdds, apiPropClose } from './sportApi.mjs';
 import { betsConfigured, mybetDb, betsDb } from './betsMongo.mjs';
 import { coll } from './mongo.mjs';
-import { playerStats } from './queries.mjs';
+import { playerStats, mirrorFixtureDoc } from './queries.mjs';
 
 /*
  * The markets the brands take bets on, in the order the tab lists them. The
@@ -132,7 +132,7 @@ const SWIFT_YES_NO = new Set(['Player Double Double', 'Player Triple Double']);
 /*
  * One Swiftbet selection as { market, who, under, line }, or null.
  *
- * Three spellings. The ladder is a market a player, "points - Davion
+ * Four spellings. The ladder is a market a player, "points - Davion
  * Mitchell", with the rung in the selection ("Davion Mitchell 10+ Points", a
  * bare "… 15+", or " … Anytime " for a touchdown); the over/under is a market
  * a line, "points over/under - Davion Mitchell 14.5", with "… - Over 14.5".
@@ -145,6 +145,13 @@ const SWIFT_YES_NO = new Set(['Player Double Double', 'Player Triple Double']);
 function swiftParse(marketName, selName) {
   const name = String(marketName ?? '');
   const sn = String(selName ?? '').trim();
+  // The fourth, the NFL's touchdown scorers: "Player TDs - J. Jacobs Score
+  // anytime (Game)", "… 2+ (1st half)". Each half and either half are other bets.
+  const td = sn.match(/^Player TDs - (.+?) (?:Score anytime|(\d+)\+) \((.+)\)$/i);
+  if (td) {
+    const market = { 'game': 'Player Touchdowns', 'match': 'Player Touchdowns', '1st half': '1st Half Player Touchdowns', '1st quarter': '1st Quarter Player Touchdowns' }[td[3].toLowerCase()];
+    return market ? { market, who: td[1], under: false, line: td[2] ? Number(td[2]) - 0.5 : 0.5 } : null;
+  }
   let y = sn.match(/^Player stats - (.+?) (?:(over|under) (\d+(?:\.\d+)?)|(\d+)\+) (.+?) \((.+)\)$/i);
   if (y) {
     const market = /^(game|match)$/i.test(y[6]) ? SWIFT_STAT[y[5].toLowerCase()] : null;
@@ -180,7 +187,7 @@ async function swiftPropRows(fixtureId) {
     if (!db) return [];
     const ev = await db.collection('events').findOne(
       { _id: String(link.gutsy_event_id) },
-      { projection: { 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1 } },
+      { projection: { 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1, 'markets.selections.prop.team_side': 1 } },
     );
     if (!ev) return [];
     const sideOf = new Map();
@@ -193,7 +200,10 @@ async function swiftPropRows(fixtureId) {
       if (m.status && !/^open$/i.test(m.status)) continue;
       for (const sel of m.selections ?? []) {
         const r = swiftParse(m.name, sel.name);
-        if (r) out.push({ market: r.market, line: r.line, name: r.who, side: sideOf.get(nameKey(r.who)) ?? null, under: r.under, price: Number(sel.odds) });
+        // The selection says whose player it is; the squad list is the fallback
+        // (the NFL events list no squads at all).
+        const told = /^(home|away)$/i.test(sel.prop?.team_side ?? '') ? sel.prop.team_side.toLowerCase() : null;
+        if (r) out.push({ market: r.market, line: r.line, name: r.who, side: told ?? sideOf.get(nameKey(r.who)) ?? null, under: r.under, price: Number(sel.odds) });
       }
     }
     return out;
@@ -280,7 +290,7 @@ export async function propHistory(fixtureId, player, { closed = false, league = 
 export async function propsForFixture(fixtureId, { closed = false, league = 'NBA' } = {}) {
   const tabMarkets = marketsOf(league);
   const wanted = new Set(tabMarkets);
-  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId), closed ? [] : swiftPropRows(fixtureId)]);
+  const extras = Promise.all([mybetPropRows(fixtureId), boxScoreSides(fixtureId), closed ? [] : swiftPropRows(fixtureId), mirrorFixtureDoc(fixtureId).catch(() => null)]);
   const { rows, source } = await propRows(fixtureId, closed, tabMarkets);
 
   const players = new Map();
@@ -317,15 +327,16 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
 
   // Mybet beside them, on the players the books already list. Its roles are
   // also the one place a player's team is stated before the game is played.
-  const [mybet, sides, swift] = await extras;
+  const [mybet, sides, swift, fxDoc] = await extras;
   // Swiftbet the same way, both sides of its over/unders. Its event stops
   // carrying markets once the game starts, so it is a pre-start column.
   let swiftN = 0;
   for (const r of swift) {
-    if (!wanted.has(r.market)) continue;
     const pk = playerKeyFor(r.name, players);
     if (!pk) continue;
+    // The team is worth having whatever the market.
     if (r.side && !sides.has(pk)) sides.set(pk, r.side);
+    if (!wanted.has(r.market)) continue;
     if (!(r.price > 1)) continue;
     const pl = players.get(pk) ?? { key: pk, name: r.name, names: new Map([[r.name, 1]]), markets: new Map(), n: 0 };
     players.set(pk, pl);
@@ -357,6 +368,9 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
     mybetN++;
   }
 
+  // "Green Bay Packers D/ST" is not a player, and its team is in its name.
+  const teamNames = { home: fxDoc?.home_team ?? null, away: fxDoc?.away_team ?? null };
+  const teamOfName = (n) => (teamNames.home && String(n).startsWith(teamNames.home) ? 'home' : teamNames.away && String(n).startsWith(teamNames.away) ? 'away' : null);
   const out = [];
   for (const pl of players.values()) {
     const markets = [...pl.markets.entries()]
@@ -381,7 +395,7 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
       });
     const name = [...pl.names.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const points = markets.find((m) => m.market === 'Player Points')?.main ?? null;
-    out.push({ key: pl.key, name, team: sides.get(pl.key) ?? null, n: pl.n, points, markets });
+    out.push({ key: pl.key, name, team: sides.get(pl.key) ?? teamOfName(name) ?? null, n: pl.n, points, markets });
   }
   // Biggest scorers first: the players a game's bets are mostly on.
   // (No points line in the NFL: there the players the books price most lead.)
