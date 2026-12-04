@@ -53,7 +53,7 @@ const fmt = (n: number | null | undefined) => (n != null ? n.toFixed(2) : '–')
 /** Matches the server's own cap, so the table holds what the feed holds. */
 /** Must match LIMIT in server/lib/ticker.mjs, or a pushed bet trims the
  *  fetched feed back down to this. */
-const LIMIT = 200;
+const LIMIT = 500;
 
 /**
  * How long ago, short enough to sit in a header.
@@ -520,9 +520,12 @@ export default function TickerPage() {
   useEffect(() => {
     let cancelled = false;
     let poll: ReturnType<typeof setInterval> | null = null;
+    // A different filter is a different feed; the old one's rows do not belong in it.
+    setBets([]);
+    setState('loading');
 
     const load = () =>
-      fetchTicker()
+      fetchTicker({ brand, type: kind, sport, status })
         .then((d) => {
           if (cancelled) return;
           /*
@@ -582,8 +585,18 @@ export default function TickerPage() {
         setBets((prev) => {
           // Keyed on the document id, because a bet can arrive pushed and then
           // again in a poll, and the two are the same bet.
-          const seen = new Set(incoming.map((b) => b.id));
-          return [...incoming, ...prev.filter((b) => !seen.has(b.id))].slice(0, LIMIT);
+          // The feed on screen was narrowed by the server, so a pushed bet
+          // that is not one of those must not take one of its places.
+          const mine = incoming.filter(
+            (b) =>
+              (brand === 'all' || b.brand === brand) &&
+              (sport === 'all' || b.sport === sport) &&
+              (kind === 'all' || isProp(b) === (kind === 'prop')) &&
+              inStatus(b, status),
+          );
+          if (!mine.length) return prev;
+          const seen = new Set(mine.map((b) => b.id));
+          return [...mine, ...prev.filter((b) => !seen.has(b.id))].slice(0, LIMIT);
         });
         setLastPush(Date.now());
         const ids = incoming.map((b) => b.id);
@@ -620,7 +633,8 @@ export default function TickerPage() {
       stopPolling();
       unsubscribe();
     };
-  }, []);
+    // Refetched when a filter the SERVER applies changes: each is its own feed.
+  }, [brand, kind, sport, status]);
 
   /*
    * How many bets per sport, and which sports are not one of the eight.
@@ -839,7 +853,8 @@ export default function TickerPage() {
               {(['all', 'swiftbet', 'mybet', 'multis'] as const).map((b) => (
                 <SegButton key={b} on={brand === b} onClick={() => setBrand(b)}>
                   {b === 'all' ? 'All' : BRAND_LABEL[b]}
-                  <Count>{counts[b] ?? 0}</Count>
+                  {/* Once narrowed, the feed holds one brand: the others' counts are not known. */}
+                  {(brand === 'all' || brand === b) && <Count>{counts[b] ?? 0}</Count>}
                 </SegButton>
               ))}
             </Seg>
@@ -852,7 +867,7 @@ export default function TickerPage() {
                   title={k === 'prop' ? 'Bets on a player: points, rebounds, touchdowns, scorers and the like.' : k === 'market' ? 'Bets on the game: winner, line, total and the rest.' : 'Every bet.'}
                 >
                   {k === 'all' ? 'All' : k === 'market' ? 'Markets' : 'Props'}
-                  <Count>{kindCounts[k]}</Count>
+                  {(kind === 'all' || kind === k) && <Count>{kindCounts[k]}</Count>}
                 </SegButton>
               ))}
             </Seg>
@@ -893,7 +908,7 @@ export default function TickerPage() {
                   title={st === 'open' ? 'Bets still running: not resulted, cancelled or rejected.' : st === 'settled' ? 'Bets that have been resulted, cancelled or refunded.' : 'Open, settled and rejected bets.'}
                 >
                   {st === 'all' ? 'Any' : st === 'open' ? 'Open' : 'Settled'}
-                  <Count>{statusCounts[st]}</Count>
+                  {(status === 'all' || status === st) && <Count>{statusCounts[st]}</Count>}
                 </SegButton>
               ))}
             </Seg>
@@ -908,12 +923,12 @@ export default function TickerPage() {
             >
               <option value="all">All sports</option>
               {MAIN_SPORTS.map((sp) => (
-                <option key={sp} value={sp}>{sp} ({bySport.get(sp) ?? 0})</option>
+                <option key={sp} value={sp}>{sport === 'all' ? `${sp} (${bySport.get(sp) ?? 0})` : sp}</option>
               ))}
               {other.map(([sp, n]) => (
-                <option key={sp} value={sp}>{sp} ({n})</option>
+                <option key={sp} value={sp}>{sport === 'all' ? `${sp} (${n})` : sp}</option>
               ))}
-              {sport !== 'all' && !IS_MAIN_SPORT.has(sport) && !other.some(([sp]) => sp === sport) && <option value={sport}>{sport} (0)</option>}
+              {sport !== 'all' && !IS_MAIN_SPORT.has(sport) && !other.some(([sp]) => sp === sport) && <option value={sport}>{sport}</option>}
             </select>
             {/* Only under a chosen sport, and only the leagues with bets on them. */}
             {leagueChips.length > 0 && (
@@ -978,7 +993,7 @@ export default function TickerPage() {
               </button>
             )}
             <span className="ml-auto text-xs tabular-nums text-slate-500">
-              <b className="font-semibold text-slate-300">{shown.length}</b> of {bets.length} bets
+              <b className="font-semibold text-slate-300">{shown.length}</b> of the newest {bets.length}{bets.length >= LIMIT ? '' : ' (all there are)'}
             </span>
           </div>
         </div>

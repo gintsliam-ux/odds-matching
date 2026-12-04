@@ -540,7 +540,16 @@ export const fetchFutures = (): Promise<FuturesList> => apiGet<FuturesList>('/ap
 export const fetchFutureOdds = (id: string): Promise<OddsRow[]> =>
   apiGet<OddsRow[]>(`/api/futures/odds?id=${encodeURIComponent(id)}`);
 
-export const fetchTicker = (): Promise<TickerFeed> => apiGet<TickerFeed>('/api/ticker');
+/**
+ * The feed, narrowed on the server before it is cut to its limit: `brand`,
+ * `type` ('market' | 'prop'), `sport` and `status`, each left out when 'all'.
+ */
+export const fetchTicker = (f: { brand?: string; type?: string; sport?: string; status?: string } = {}): Promise<TickerFeed> => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v && v !== 'all') p.set(k, v);
+  const qs = p.toString();
+  return apiGet<TickerFeed>(`/api/ticker${qs ? `?${qs}` : ''}`);
+};
 
 /**
  * Bets pushed as they are struck, off a Mongo change stream.

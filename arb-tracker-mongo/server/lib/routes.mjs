@@ -136,7 +136,14 @@ const ROUTES = {
    * or three seconds for a real rebuild, because a feed a minute behind is
    * still a feed and a feed half an hour behind is a lie.
    */
-  'GET /api/ticker': () => cached('ticker', TTL.bets, betTicker, { maxStaleMs: 60_000 }),
+  'GET /api/ticker': (url) => {
+    // Narrowed before the cut, so each combination is a feed of its own.
+    const q = (k) => (url.searchParams.get(k) ?? '').slice(0, 40);
+    const f = { brand: q('brand'), kind: q('type'), sport: q('sport'), status: q('status') };
+    const key = [f.brand, f.kind, f.sport, f.status].join('|');
+    if (key === '|||') return cached('ticker', TTL.bets, () => betTicker(), { maxStaleMs: 60_000 });
+    return cached(`ticker:${key}`, TTL.bets, () => betTicker(f), { maxStaleMs: 60_000 });
+  },
 
   /*
    * Pending bets. Admin only — see ADMIN_ONLY below.

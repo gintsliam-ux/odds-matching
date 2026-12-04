@@ -239,7 +239,7 @@ const timed = async (into, name, fn) => {
  * bets here means proportionally more of the long tail going unpriced rather
  * than a proportionally slower build.
  */
-const LIMIT = 200;
+const LIMIT = 500;
 
 /** Only look back this far — an empty feed beats a slow one. */
 const WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
@@ -254,12 +254,12 @@ const text = (v) =>
 /* ------------------------------------------------------------------ sources */
 
 /** Swiftbet singles. The leg carries the event; `selection_data` the market. */
-async function swiftSingles(db, since) {
+async function swiftSingles(db, since, limit = LIMIT) {
   const rows = await db
     .collection('bets')
     .find({ ...SPORT_SINGLE.bets, bet_time: { $gte: since } })
     .sort({ bet_time: -1 })
-    .limit(LIMIT)
+    .limit(limit)
     .project({
       bet_time: 1, odd: 1, bet_amount: 1, legs: 1, is_bonus: 1, bet_id: 1, user_id: 1,
       bet_status: 1, 'derived.legs_breakdown.result': 1,
@@ -370,13 +370,13 @@ function ensureTickerIndex(db) {
 }
 
 /** Mybet and Multis — one collection, split on the licence it was struck under. */
-async function multiSingles(db, since) {
+async function multiSingles(db, since, limit = LIMIT) {
   ensureTickerIndex(db);
   const rows = await db
     .collection('multi_bets')
     .find({ ...SPORT_SINGLE.multi_bets, transaction_date: { $gte: since } })
     .sort({ transaction_date: -1 })
-    .limit(LIMIT)
+    .limit(limit)
     .project({
       transaction_date: 1, price: 1, amount_bet: 1, bonus_bet: 1, bet_status: 1,
       transaction_id: 1, user_accountID: 1,
@@ -2203,24 +2203,86 @@ function estimatedPropFair(hits, playerRows, field) {
 
 /* -------------------------------------------------------------------- feed */
 
-export async function betTicker() {
+/*
+ * A bet on a player rather than on the game, read off the market's wording
+ * because the feeds carry the market as each brand wrote it and no flag.
+ * The same test the ticker page applies (isProp in TickerPage.tsx); the two
+ * have to agree or the page would drop what the feed sent it.
+ */
+const PROP_BET_RE = new RegExp(
+  [
+    '^player\\b',
+    '\\b(rebounds|assists|three pointers|threes|steals|blocks|double double|triple double|receptions|disposals|kicking points|field goals)\\b',
+    '\\b(pass|passing|passes|rush|rushing|receive|receiving)\\b',
+    '\\b(touchdowns?|goal ?scorer|try ?scorer|scorer|player to score|to score a (goal|try))\\b',
+    '^points( over/under)? [-+]',
+    '^points \\+',
+  ].join('|'),
+  'i',
+);
+export function isPropBet(b) {
+  const m = String(b?.market ?? '');
+  if (/\b(team|total|quarter|half|match|race to|both teams)\b/i.test(m) && !/\bplayer\b|touchdown|scorer/i.test(m)) return false;
+  return PROP_BET_RE.test(m);
+}
+/** The brands' own names for a sport, against the label the page filters on. */
+const SPORT_WORDS = {
+  'american football': /american football|gridiron|\bnfl\b|\bncaaf\b/i,
+  'aussie rules': /aussie rules|australian rules|\bafl\b/i,
+  'ice hockey': /hockey/i,
+};
+const sportMatches = (raw, wanted) => {
+  if (!raw) return true; // not known until the fixture is; the page checks again
+  const re = SPORT_WORDS[wanted.toLowerCase()];
+  return re ? re.test(raw) : String(raw).toLowerCase() === wanted.toLowerCase();
+};
+/** How much further back a filtered feed reads to find LIMIT bets that match. */
+const FILTER_DEPTH = 8;
+
+/**
+ * The feed: the newest LIMIT single bets, priced against the field.
+ *
+ * `filters` narrows it BEFORE the cut — brand, kind ('market' | 'prop'),
+ * sport and status ('open' | 'settled') — so "props" is the newest LIMIT
+ * props rather than whichever props happen to be among the newest LIMIT bets
+ * of every kind. The raw rows are cheap and the pricing is not, so a filtered
+ * feed reads FILTER_DEPTH times as many rows and prices the same number.
+ */
+export async function betTicker(filters = {}) {
   if (!betsConfigured) return { configured: false, bets: [] };
   const db = await betsDb();
   if (!db) return { configured: false, bets: [] };
+
+  const brand = ['swiftbet', 'mybet', 'multis'].includes(filters.brand) ? filters.brand : null;
+  const kind = ['market', 'prop'].includes(filters.kind) ? filters.kind : null;
+  const status = ['open', 'settled'].includes(filters.status) ? filters.status : null;
+  const sport = filters.sport && filters.sport !== 'all' ? String(filters.sport) : null;
+  const filtered = Boolean(brand || kind || status || sport);
+  const depth = filtered ? LIMIT * FILTER_DEPTH : LIMIT;
 
   const timings = {};
   const since = new Date(Date.now() - WINDOW_MS);
   const [swift, multi] = await timed(timings, 'query', () =>
     Promise.all([
-      swiftSingles(db, since).catch(() => []),
-      multiSingles(db, since).catch(() => []),
+      brand && brand !== 'swiftbet' ? [] : swiftSingles(db, since, depth).catch(() => []),
+      brand === 'swiftbet' ? [] : multiSingles(db, since, depth).catch(() => []),
     ]),
   );
 
-  const bets = [...swift, ...multi]
+  let rows = [...swift, ...multi]
     .filter((b) => b.placedAt)
-    .sort((a, b) => String(b.placedAt).localeCompare(String(a.placedAt)))
-    .slice(0, LIMIT);
+    .sort((a, b) => String(b.placedAt).localeCompare(String(a.placedAt)));
+  if (brand) rows = rows.filter((b) => b.brand === brand);
+  if (status) rows = rows.filter((b) => (status === 'open' ? !b.settled && !b.rejected : b.settled === true && !b.rejected));
+  if (sport) rows = rows.filter((b) => sportMatches(b.sport, sport));
+  if (kind) {
+    // The market is only settled once the lead segment is classified (see the
+    // note below), so that pass runs over the candidates first.
+    rows = rows.slice(0, LIMIT * 4);
+    await timed(timings, 'segments', () => classifyLeadSegments(rows).catch(() => {}));
+    rows = rows.filter((b) => isPropBet(b) === (kind === 'prop'));
+  }
+  const bets = rows.slice(0, LIMIT);
 
   /*
    * BEFORE enrich, and it has to stay that way.
@@ -2235,12 +2297,13 @@ export async function betTicker() {
    * when the row was built. It raced, so it was wrong sometimes and right
    * others, which is worse than being wrong always.
    */
-  await timed(timings, 'segments', () => classifyLeadSegments(bets).catch(() => {}));
+  if (!kind) await timed(timings, 'segments', () => classifyLeadSegments(bets).catch(() => {}));
   const { bets: enriched, pricesError } = await timed(timings, 'enrich', () =>
     enrich(bets, timings),
   );
   return {
     configured: true,
+    filtered,
     source: mongoConfigured ? 'mongo' : 'odds-surface',
     ...(pricesError ? { pricesError } : {}),
     timings,
