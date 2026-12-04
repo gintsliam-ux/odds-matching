@@ -1,5 +1,5 @@
 import { coll, mongoConfigured } from './mongo.mjs';
-import { apiFixtureIndex, apiOddsForFixture, apiOddsForSport, apiPropOdds } from './sportApi.mjs';
+import { apiFixtureIndex, apiOddsForFixture, apiOddsForSport, apiPropOdds, apiPropClose } from './sportApi.mjs';
 import { betsConfigured, betsDb } from './betsMongo.mjs';
 import { betInstant } from './bets.mjs';
 // From betVocab, not bets.mjs: these three are read at module load, and
@@ -1786,7 +1786,25 @@ export function pickByName(rows, name) {
     if (new Set(loose.map((r) => key(r.selection))).size === 1) return loose;
   }
   const tailed = rows.filter((r) => nicknamed(r.selection, bare));
-  return new Set(tailed.map((r) => key(r.selection))).size === 1 ? tailed : [];
+  if (new Set(tailed.map((r) => key(r.selection))).size === 1) return tailed;
+  /*
+   * "C. White" for Coby White. Swiftbet shortens the first name on some
+   * player markets, and the loose pass above cannot settle it when the game
+   * has two of the surname (Coby and Derrick White in one Celtics game left a
+   * 35+ points-rebounds-assists bet with no price beside five books quoting
+   * it). The initial does: the surname whole, the first name beginning with
+   * what the bet gives, and only when that picks out one selection.
+   */
+  const bt = key(bare).split(' ').filter(Boolean);
+  if (bt.length >= 2 && bt[0].length <= 2) {
+    const last = bt.slice(1).join(' ');
+    const initialled = rows.filter((r) => {
+      const st = key(r.selection).replace(/ (jr|sr|ii|iii|iv)$/, '').split(' ').filter(Boolean);
+      return st.length >= 2 && st.slice(1).join(' ') === last && st[0].startsWith(bt[0]);
+    });
+    if (new Set(initialled.map((r) => key(r.selection))).size === 1) return initialled;
+  }
+  return [];
 }
 
 const COUNTRY_TAG = /\s*\([A-Za-z]{2,3}\)\s*$/;
@@ -1980,13 +1998,19 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
   }
 
   /*
-   * Player props come from Optic live, through the surface, one call per
-   * fixture carrying every prop market the bets on it need. Never for the
-   * settled view: a closing price for a prop is not something anyone stores,
-   * and today's ladder beside last week's bet would be a comparison that is
-   * not real. Failures leave the bet unpriced rather than failing the feed.
+   * Player props, through the surface, one fixture at a time.
+   *
+   * Before the start they are Optic's live prices, one call carrying every
+   * prop market the bets on the fixture need. ONCE THE GAME HAS STARTED they
+   * are the stored closing prices instead. Asking live then was the gap: the
+   * books switch to in-play lines at the tip, so a bet struck on "under 5.5
+   * assists" an hour earlier found no 5.5 anywhere and showed a row of
+   * dashes, while eight books' closing prices for that very line sat in
+   * props_close. The same goes for the settled view, which used to skip
+   * props altogether because nobody stored a close; the collectors do now.
+   * Failures leave the bet unpriced rather than failing the feed.
    */
-  if (!closing) {
+  {
     const propMarkets = new Map(); // fixture_id -> Set of Optic market names
     for (const [b, w] of want) {
       // A team's own total rides the same call: the capture stores none
@@ -2007,6 +2031,17 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
           const [fixtureId, markets] = queue.shift();
           // The surface takes eight markets a call and drops the rest unsaid.
           const names = [...markets];
+          const startAt = +new Date(fixtures.get(fixtureId)?.scheduled_start ?? NaN);
+          const started = closing || (Number.isFinite(startAt) && startAt <= Date.now());
+          if (started) {
+            const closes = await apiPropClose(fixtureId).catch(() => []);
+            const need = new Set(names);
+            let n = 0;
+            for (const r of closes) if (need.has(r.market_name)) { out.push(r); n++; }
+            // Nothing stored (a league the collectors do not keep): for a game
+            // in progress the live ladder is still better than nothing.
+            if (n || closing) continue;
+          }
           for (let i = 0; i < names.length; i += PROP_MARKETS_PER_CALL) {
             const got = await apiPropOdds(fixtureId, names.slice(i, i + PROP_MARKETS_PER_CALL)).catch(() => []);
             for (const r of got) out.push(r);
