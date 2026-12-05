@@ -46,7 +46,7 @@ function when(iso: string | null): string {
  */
 function Shell({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex h-dvh flex-col bg-surface text-slate-200">
+    <div className="flex h-full min-h-0 flex-col bg-surface text-slate-200">
       <header className="shrink-0 border-b border-surface-border bg-surface">
         <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
           <Link

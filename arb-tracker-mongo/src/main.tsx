@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import App from './App';
 import EventView from './EventView';
+import ToolsLayout from './components/ToolTabs';
 /*
  * Every page but the board is its own chunk.
  *
@@ -143,7 +144,8 @@ createRoot(document.getElementById('root')!).render(
           <Route index element={<EventView />} />
           <Route path="event/:slug/:fixtureId" element={<EventView />} />
         </Route>
-        {/* Full-width: the mapping table has no use for the event rail. */}
+        {/* Full-width, under the tabs that switch between them (ToolTabs). */}
+        <Route element={<ToolsLayout />}>
         <Route path="/movers" element={<DeskOnly><MoversPage /></DeskOnly>} />
         <Route path="/arbs" element={<NotSupport><ArbTrackerPage /></NotSupport>} />
         <Route path="/ticker" element={<NotSupport><TickerPage /></NotSupport>} />
@@ -165,6 +167,7 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/users" element={<AdminOnly><UsersPage /></AdminOnly>} />
         {/* The guide to the pages; every role has it and it lists only their own. */}
         <Route path="/contents" element={<ContentsPage />} />
+        </Route>
       </Routes>
       </Suspense>
       </BrowserRouter>
