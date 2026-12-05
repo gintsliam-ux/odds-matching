@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, Search, Trophy } from 'lucide-react';
+import { Search, Trophy } from 'lucide-react';
 import { LeagueBadge } from '../components/LeagueBadge';
 import { SignOut } from '../components/SignOut';
 import { EventDetail } from '../components/EventDetail';
@@ -376,12 +375,6 @@ export default function FuturesPage() {
     <div className="flex h-full min-h-0 flex-col bg-surface text-slate-200">
       <header className="shrink-0 border-b border-surface-border bg-surface">
         <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-          <Link
-            to="/"
-            className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 transition hover:text-slate-300"
-          >
-            <ArrowLeft size={14} /> Board
-          </Link>
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-100">
               <Trophy size={16} className="text-amber-300" />

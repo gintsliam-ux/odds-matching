@@ -3,7 +3,7 @@ import { RowsSkeleton } from '../components/Skeleton';
 import { useNumParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Clock, Loader2 } from 'lucide-react';
+import { CheckCircle2, Clock, Loader2 } from 'lucide-react';
 import { fetchSettlement, type Settlement } from '../lib/db';
 import { eventSlug } from '../lib/routing';
 
@@ -69,12 +69,6 @@ export default function SettlementPage() {
     <div className="flex h-full min-h-0 flex-col bg-surface text-slate-200">
       <header className="shrink-0 border-b border-surface-border bg-surface">
         <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-          <Link
-            to="/"
-            className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 transition hover:text-slate-300"
-          >
-            <ArrowLeft size={14} /> Board
-          </Link>
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-100">
               <Clock size={16} className="text-amber-400" />

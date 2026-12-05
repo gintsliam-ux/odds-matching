@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SignOut } from '../components/SignOut';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, Link2, Link2Off, Loader2, Pencil, Plus, Search, Users } from 'lucide-react';
+import { AlertTriangle, Check, Link2, Link2Off, Loader2, Pencil, Plus, Search, Users } from 'lucide-react';
 import { CompetitionPicker } from '../components/CompetitionPicker';
 import { TabCompetitions } from '../components/TabCompetitions';
 import {
@@ -501,12 +500,6 @@ export default function MappingPage() {
     <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b border-surface-border bg-surface-raised">
         <div className="flex flex-wrap items-center gap-4 px-5 pb-3 pt-4">
-          <Link
-            to="/"
-            className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
-          >
-            <ArrowLeft size={14} /> Board
-          </Link>
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-100">
               <Link2 size={16} className="text-emerald-400" />

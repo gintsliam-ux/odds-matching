@@ -4,7 +4,7 @@ import { useNumParam, useParam } from '../lib/urlState';
 import { IS_MAIN_SPORT, MAIN_LEAGUES, MAIN_SPORTS, inLeague, type MainSport } from '../lib/leagues';
 import { SignOut } from '../components/SignOut';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, Gift, Loader2, Radio, X } from 'lucide-react';
+import { ChevronDown, Gift, Loader2, Radio, X } from 'lucide-react';
 import { fetchTicker, subscribeTicker, type TickerBet } from '../lib/db';
 import { useAuth } from '../lib/useAuth';
 import { BookmakerLogo } from '../components/BookmakerLogo';
@@ -825,12 +825,6 @@ export default function TickerPage() {
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <header className="shrink-0 border-b border-surface-border px-5 py-3">
         <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-500 transition hover:bg-white/5 hover:text-slate-300"
-          >
-            <ArrowLeft size={12} /> Board
-          </Link>
           <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-100">
             <Radio
               size={15}
