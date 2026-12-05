@@ -1245,6 +1245,9 @@ export function parsePlayerProp(market, outcome, sport) {
   const ou = lo.match(/\b(over|under)\b\s*\+?(\d+(?:\.\d+)?)/) ?? lo.match(/(\d+(?:\.\d+)?)\s*\b(over|under)\b/);
   if (plus) { side = 'over'; line = Number(plus[1]) - 0.5; }
   else if (ou) { const [, a, b] = ou; const isWord = /^(over|under)$/.test(a); side = isWord ? a : b; line = Number(isWord ? b : a); }
+  // MyBet keeps the line in the market and names only the player:
+  // "Player to Score 30+ Points" / "Jayson Tatum (Boston Celtics)".
+  else if (/(\d+(?:\.\d+)?)\s*\+/.test(lm)) { side = 'over'; line = Number(lm.match(/(\d+(?:\.\d+)?)\s*\+/)[1]) - 0.5; }
   else if (stats.has('double_double') || stats.has('triple_double')) { side = 'over'; line = 0.5; }
   else if (/\b(over|under)\b/.test(lo)) {
     side = /\bunder\b/.test(lo) ? 'under' : 'over';
@@ -1257,6 +1260,8 @@ export function parsePlayerProp(market, outcome, sport) {
   const strip = (txt) => {
     let x = String(txt)
       .replace(/\((match|game|1st quarter|2nd quarter|3rd quarter|4th quarter|1st half|2nd half|1st period|90 mins)\)/gi, ' ')
+      // Whatever else is bracketed is the player's team, not part of the name.
+      .replace(/\([^)]*\)/g, ' ')
       .replace(/\b(player|q[1-4]|in the match|over\/under|over under|over|under|match|to score|to record|to get)\b/gi, ' ')
       // A period is never a name: "1st half points 84.5" left "st half" behind.
       .replace(/\b(1st|2nd|3rd|4th|first|second|third|fourth|quarter|half|period|time|full|game)\b/gi, ' ')
