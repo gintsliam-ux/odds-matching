@@ -362,6 +362,16 @@ async function swiftFutures() {
       // A market named after its event IS the event's proposition.
       let market = SWIFT_MARKET_LABEL[norm(raw)] ?? (norm(raw) === norm(eventName) ? eventName.replace(/^.*\b(20\d{2}(?:\/\d{2})?)\s*/, '') : raw);
       market = foldMarket(market.replace(/\b(AFC|NFC) Championship Winner\b/i, '$1 Championship'));
+      // "Toyota AFL Premiership Winner" in the AFL is the Premiership Winner:
+      // a sponsor and the competition's own name in front of the outright
+      // are not part of the market. Only when what is left IS the outright.
+      {
+        const compWords = tokens(comp);
+        const words = market.split(/\s+/);
+        const last = words.reduce((at, w, j) => (compWords.has(norm(w)) ? j : at), -1);
+        const rest = words.slice(last + 1).join(' ');
+        if (last >= 0 && last < 3 && OUTRIGHT_MARKET.test(rest)) market = rest;
+      }
       out.push({
         sport, comp, market, outright: OUTRIGHT_MARKET.test(market),
         swiftId: String(e._id), marketIndex: i, swiftMarket: raw, swiftName: `${eventName} · ${raw}`,
