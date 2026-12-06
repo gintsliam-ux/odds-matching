@@ -1156,7 +1156,7 @@ const PROP_STAT_WORDS = {
   'American Football': [
     [/\bpassing yards\b/, 'passing_yards'], [/\brushing yards\b/, 'rushing_yards'],
     [/\breceiving yards\b/, 'receiving_yards'], [/\breceptions?\b/, 'receptions'],
-    [/\bpassing touchdowns?\b/, 'passing_touchdowns'],
+    [/\bpassing touchdowns?\b/, 'passing_touchdowns'], [/\btouchdowns?\b/, 'touchdowns'],
   ],
   Baseball: [
     [/\bstrikeouts?\b/, 'strikeouts'], [/\bhome runs?\b/, 'home_runs'], [/\bhits\b/, 'hits'],
@@ -1180,7 +1180,7 @@ const PROP_MARKET = {
   'blocks+points': 'Player Points + Blocks', 'blocks+points+rebounds': 'Player Points + Rebounds + Blocks',
   goals: 'Player Goals', shots_on_goal: 'Player Shots On Goal', saves: 'Player Saves',
   passing_yards: 'Player Passing Yards', rushing_yards: 'Player Rushing Yards', receiving_yards: 'Player Receiving Yards',
-  receptions: 'Player Receptions', passing_touchdowns: 'Player Passing Touchdowns',
+  receptions: 'Player Receptions', passing_touchdowns: 'Player Passing Touchdowns', touchdowns: 'Player Touchdowns',
   strikeouts: 'Player Strikeouts', home_runs: 'Player Home Runs', hits: 'Player Hits', bases: 'Player Bases', rbis: 'Player RBIs',
   shots_on_target: 'Player Shots On Target', shots: 'Player Shots', passes: 'Player Passes', tackles: 'Player Tackles',
   aces: 'Player Aces', double_faults: 'Player Double Faults', games_won: 'Player Games Won',
@@ -1210,7 +1210,55 @@ const PROP_PERIOD = [
  * fallback. Null for anything that is not one player and one stat — a
  * same-game multi, a team total — so the caller's own rules apply.
  */
+/**
+ * A bet on who scores, to the Optic market that prices it. These have no
+ * line and no side: the player is the selection.
+ *
+ *   "first touchdown" / "Trey Mcbride"
+ *   "First Touchdown Scorer" / "Jahmyr Gibbs (Detroit Lions)"
+ *   "anytime goalscorer" / "Havertz, Kai"       "first goalscorer" / "Barry, Thierno"
+ *   "player first score in match" / "First goal scorer - Ryan McLeod (Match)"
+ *   "player to score or assist" / "Eze, Eberechi"
+ *
+ * An anytime touchdown is not here: it is Player Touchdowns over 0.5, which
+ * the stat-line parser reads and the props collector keeps a close for.
+ */
+const SCORER_MARKETS = {
+  'American Football': [
+    [/\bfirst touchdown\b/, 'First Touchdown Scorer'], [/\blast touchdown\b/, 'Last Touchdown Scorer'],
+  ],
+  Soccer: [
+    [/\bscore or assist\b/, 'Player To Score Or Assist'],
+    [/\bfirst goal ?scorer\b/, 'First Goal Scorer'], [/\blast goal ?scorer\b/, 'Last Goal Scorer'],
+    [/\banytime goal ?scorer\b/, 'Anytime Goal Scorer'],
+  ],
+  'Ice Hockey': [
+    [/\bfirst (goal ?scorer|score)\b/, 'First Goal Scorer'], [/\blast (goal ?scorer|score)\b/, 'Last Goal Scorer'],
+    [/\banytime goal ?scorer\b/, 'Anytime Goal Scorer'],
+  ],
+};
+export function parseScorer(market, outcome, sport) {
+  const list = SCORER_MARKETS[sportLabel(sport)];
+  if (!list) return null;
+  const text = `${String(market ?? '')} ${String(outcome ?? '')}`.toLowerCase();
+  if (/same game multi|\bsgm\b|\bteam\b/.test(text)) return null;
+  const hit = list.find(([re]) => re.test(text));
+  if (!hit) return null;
+  let name = String(outcome ?? '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(first|last|anytime)\s+(goal\s?scorer|touchdown(\s+scorer)?)\b/gi, ' ')
+    .replace(/^[\s-]+|[\s-]+$/g, '')
+    .replace(/\s+/g, ' ').trim();
+  // "Havertz, Kai" is Kai Havertz.
+  const comma = name.match(/^([^,]+),\s*(.+)$/);
+  if (comma) name = `${comma[2]} ${comma[1]}`.trim();
+  if (!/^[A-Za-z'.\u00C0-\u024F-]+(\s[A-Za-z'.\u00C0-\u024F-]+)*$/.test(name)) return null;
+  return { kind: 'prop', marketIds: [], market: hit[1], name, scorer: true };
+}
+
 export function parsePlayerProp(market, outcome, sport) {
+  const scorer = parseScorer(market, outcome, sport);
+  if (scorer) return scorer;
   const words = PROP_STAT_WORDS[sportLabel(sport)];
   if (!words) return null;
   const m = String(market ?? '');
@@ -1249,6 +1297,8 @@ export function parsePlayerProp(market, outcome, sport) {
   // "Player to Score 30+ Points" / "Jayson Tatum (Boston Celtics)".
   else if (/(\d+(?:\.\d+)?)\s*\+/.test(lm)) { side = 'over'; line = Number(lm.match(/(\d+(?:\.\d+)?)\s*\+/)[1]) - 0.5; }
   else if (stats.has('double_double') || stats.has('triple_double')) { side = 'over'; line = 0.5; }
+  // "touchdowns - Drake London" / "Drake London Anytime": one or more.
+  else if (stats.has('touchdowns') && /\banytime\b/.test(lo)) { side = 'over'; line = 0.5; }
   else if (/\b(over|under)\b/.test(lo)) {
     side = /\bunder\b/.test(lo) ? 'under' : 'over';
     const n = lm.match(/(\d+(?:\.\d+)?)\s*$/) ?? lm.match(/\b(\d+\.5)\b/);
@@ -1262,7 +1312,7 @@ export function parsePlayerProp(market, outcome, sport) {
       .replace(/\((match|game|1st quarter|2nd quarter|3rd quarter|4th quarter|1st half|2nd half|1st period|90 mins)\)/gi, ' ')
       // Whatever else is bracketed is the player's team, not part of the name.
       .replace(/\([^)]*\)/g, ' ')
-      .replace(/\b(player|q[1-4]|in the match|over\/under|over under|over|under|match|to score|to record|to get)\b/gi, ' ')
+      .replace(/\b(player|q[1-4]|in the match|over\/under|over under|over|under|match|to score|to record|to get|anytime)\b/gi, ' ')
       // A period is never a name: "1st half points 84.5" left "st half" behind.
       .replace(/\b(1st|2nd|3rd|4th|first|second|third|fourth|quarter|half|period|time|full|game)\b/gi, ' ')
       .replace(/\d+(?:\.\d+)?\s*\+?/g, ' ')
@@ -2126,9 +2176,12 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         // the Over 24.5 row, never the main line beside it.
         const inMarket = all.filter((r) => !r.is_lay && r.market_name === w.market);
         playerRows = pickByName(inMarket, w.name);
-        hits = playerRows.filter(
-          (r) => sameLine(r.line, w.line) && r.outcome_no === (w.side === 'over' ? 1 : 2),
-        );
+        hits = w.scorer
+          // Who scores: the player is the whole selection.
+          ? playerRows
+          : playerRows.filter(
+            (r) => sameLine(r.line, w.line) && r.outcome_no === (w.side === 'over' ? 1 : 2),
+          );
       }
       let liveGroup = null;
       if (w.kind === 'live') ({ hits, group: liveGroup } = liveHits(all, w));
@@ -2190,6 +2243,42 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         }
       }
     }
+  }
+
+  // A scorer bet nothing above priced: the game has started and no collector
+  // keeps a close for who scores. What stands in is the prices fetched from
+  // Optic when the bet arrived (bet_optic_prices, the bet-prices watcher's).
+  const unpriced = [...want].filter(([b, w]) => w.scorer && !otherBooks(b)).map(([b]) => b);
+  if (unpriced.length) await betTimePrices(unpriced).catch(() => {});
+}
+
+const OWN_BOOKS = new Set(['swiftbet', 'mybet', 'multis']);
+const otherBooks = (b) => Object.keys(b.prices ?? {}).filter((k) => !OWN_BOOKS.has(k)).length;
+const bookOf = (name) => String(name ?? '').toLowerCase().replace(/\s*\(australia\)\s*/g, '').replace(/[^a-z0-9]+/g, '');
+
+/** The other books' prices as they stood when the bet was placed. */
+async function betTimePrices(bets) {
+  const db = await betsDb();
+  if (!db) return;
+  const ids = bets.map((b) => b.betId).filter(Boolean);
+  const docs = await db.collection('bet_optic_prices')
+    .find({ bet_id: { $in: [...ids, ...ids.map(Number).filter(Number.isFinite)] }, n_prices: { $gt: 0 } })
+    .project({ bet_id: 1, prices: 1, fetched_at: 1 })
+    .toArray();
+  const byBet = new Map(docs.map((d) => [String(d.bet_id), d]));
+  for (const b of bets) {
+    const d = byBet.get(String(b.betId));
+    if (!d) continue;
+    const best = new Map();
+    for (const r of d.prices ?? []) {
+      const book = bookOf(r.book);
+      const p = num(r.price);
+      if (!book || p == null || /exchange/.test(book)) continue;
+      if (!best.has(book) || p > best.get(book)) best.set(book, p);
+    }
+    if (!best.size) continue;
+    b.prices = Object.fromEntries([...Object.entries(b.prices ?? {}), ...best].sort(([x], [y]) => x.localeCompare(y)));
+    b.pricesAt = d.fetched_at instanceof Date ? d.fetched_at.toISOString() : d.fetched_at ?? null;
   }
 }
 
