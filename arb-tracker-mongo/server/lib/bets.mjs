@@ -447,9 +447,12 @@ function betShape(row) {
   return row.transaction_multid > 0 ? 'Multi' : row.sgm_flag ? 'SGM' : 'Single';
 }
 
-function multiLegs(row) {
+function multiLegs(row, onFixture) {
   if (!Array.isArray(row?.legs) || !row.legs.length) return null;
   const out = [];
+  // A ticket none of whose legs reads as this fixture came in by its event id,
+  // under a name we do not recognise: say nothing rather than drop them all.
+  if (onFixture && !row.legs.some(onFixture)) onFixture = null;
   for (const leg of row.legs) {
     const parts = String(leg?.multileg_evetdescription ?? '').split(' - ');
     const lead = parts.length > 1 ? parts.slice(0, -1).join(' - ').trim() : '';
@@ -458,6 +461,16 @@ function multiLegs(row) {
       selection: leg?.multileg_outcome ?? null,
       price: Number.isFinite(Number(leg?.multileg_dividend)) ? Number(leg.multileg_dividend) : null,
       sport: leg?.multileg_sport ?? null,
+      /*
+       * Whether this leg is on the fixture being looked at.
+       *
+       * A multi is attached to a fixture by ONE of its legs and arrives with
+       * all of them. Ticket 7218813 has Luka Doncic 25+ points and four NFL
+       * anytime touchdown legs; on the Thunder v Lakers page "James Cook
+       * (Buffalo Bills)" found Bronny James by surname and listed him under
+       * Anytime Touchdown Scorer. Null when the fixture's teams are unknown.
+       */
+      here: onFixture ? onFixture(leg) : null,
     });
   }
   return out.length ? out : null;
@@ -663,17 +676,32 @@ const LEG_PROJECTION = {
   bet_result: 1, bonus_bet: 1, sgm_flag: 1, legs: 1,
 };
 
-async function leggedFor(db, fixtureId) {
-  if (!fixtureId) return [];
+/**
+ * The fixture's start, and the test for "this leg is on this fixture": the
+ * leg names this pairing, and its own event time is this game's and not a
+ * back-to-back's. Null when the fixture has no teams or start to test against.
+ */
+async function legTestFor(fixtureId) {
+  if (!fixtureId) return null;
   const ev = await eventById(fixtureId).catch(() => null);
   const start = Date.parse(ev?.startsAt);
-  if (!ev?.home || !ev?.away || !Number.isFinite(start)) return [];
+  if (!ev?.home || !ev?.away || !Number.isFinite(start)) return null;
 
   const home = matchName(ev.home);
   const away = matchName(ev.away);
-  if (!home || !away) return [];
+  if (!home || !away) return null;
   // Both ways round: the slip does not agree with us about who is at home.
   const want = new Set([`${home} v ${away}`, `${away} v ${home}`]);
+  const onThisGame = (leg) => {
+    const t = betInstant(leg?.multileg_outcomedate)?.getTime();
+    return !Number.isFinite(t) || Math.abs(t - start) <= LEG_GAME_TOLERANCE_MS;
+  };
+  return { start, onFixture: (leg) => want.has(matchName(leg?.multileg_evetdescription)) && onThisGame(leg) };
+}
+
+async function leggedFor(db, test) {
+  if (!test) return [];
+  const { start, onFixture } = test;
 
   const rows = await db.collection('multi_bets').find({
     transaction_date: {
@@ -703,13 +731,7 @@ async function leggedFor(db, fixtureId) {
    * fixtures whose `startsAt` is a midnight placeholder eleven hours off the
    * real tip. A leg with no readable time is kept, as before.
    */
-  const onThisGame = (leg) => {
-    const t = betInstant(leg?.multileg_outcomedate)?.getTime();
-    return !Number.isFinite(t) || Math.abs(t - start) <= LEG_GAME_TOLERANCE_MS;
-  };
-  return rows.filter((r) =>
-    (r.legs ?? []).some((leg) => want.has(matchName(leg?.multileg_evetdescription)) && onThisGame(leg)),
-  );
+  return rows.filter((r) => (r.legs ?? []).some(onFixture));
 }
 
 export async function multiBetsFor(db, eventId, fixtureId) {
@@ -744,7 +766,8 @@ export async function multiBetsFor(db, eventId, fixtureId) {
       .toArray();
   }
 
-  const legged = await leggedFor(db, fixtureId);
+  const legTest = await legTestFor(fixtureId);
+  const legged = await leggedFor(db, legTest);
   if (legged.length) {
     // A ticket can in principle arrive down both paths; the id decides.
     const seen = new Set(rows.map((r) => r.transaction_id));
@@ -798,7 +821,7 @@ export async function multiBetsFor(db, eventId, fixtureId) {
       betType: betShape(r),
       legCount: Array.isArray(r.legs) && r.legs.length ? r.legs.length : null,
       // The legs themselves, so a multi can be read leg by leg — see multiLegs.
-      legs: multiLegs(r),
+      legs: multiLegs(r, legTest?.onFixture),
       // A non-zero bonus_bet is what marks a bonus stake here, not a flag.
       bonus: !!r.bonus_bet,
       result: e?.result ?? r.bet_status ?? null,

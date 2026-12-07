@@ -612,6 +612,8 @@ export interface BetLeg {
   selection: string | null;
   price: number | null;
   sport: string | null;
+  /** On the fixture being viewed; false for a multi's legs on other games. Null when unknown. */
+  here?: boolean | null;
 }
 
 export interface Bet {

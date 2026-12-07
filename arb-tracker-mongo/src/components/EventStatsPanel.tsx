@@ -816,6 +816,8 @@ function StatBets({
              * these turned up as player bets that nobody had placed.
              */
             if (!leg.selection || !leg.market) continue;
+            // A leg on another game: "James Cook (Buffalo Bills)" is not Bronny James.
+            if (leg.here === false) continue;
             const market = leg.market;
             const found = namesPlayer({ ...bet, market, selection: leg.selection }, players);
             const absent = absentFrom(market, leg.selection, found);
