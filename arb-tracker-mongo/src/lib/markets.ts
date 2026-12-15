@@ -1079,6 +1079,55 @@ export interface BuiltMarkets {
  */
 const isMarginMarket = (id: string) => /(^|_)winning_margin(_5way)?$/.test(id);
 
+/** Edit distance, for names a book has spelt slightly differently. */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * One player under two spellings becomes one row.
+ *
+ * The stored slug already agrees across books on accents and punctuation. It
+ * cannot agree on a different spelling: on 16 Dec 2026 DraftKings had
+ * "Ousoumane Camara" where three books had "Ousmane Camara", and "Delaney
+ * Matriano" where two had "Laney Matriano" — and the feed gives each spelling
+ * its own player id, so nothing upstream joins them either.
+ *
+ * Two slugs are folded only when all of this holds: the same last name, the
+ * whole names within two letters of each other, and NO book quoting both. The
+ * last is what keeps two real players apart — a book that prices both men
+ * knows they are two — and it is why "Abdul Rahman ... Al Khaibari" and
+ * "Abdulelah Mohammed Al Khaibari" stay separate (nowhere near two letters).
+ * The spelling more books use is the one kept.
+ */
+function foldNearNames(byBand: Map<string, OddsRow[]>): void {
+  const keys = [...byBand.keys()].filter((k) => k !== 'no_goalscorer');
+  const surname = (k: string) => k.slice(k.lastIndexOf('_') + 1);
+  const booksOf = (k: string) => new Set((byBand.get(k) ?? []).map((r) => r.sportsbook));
+  for (let i = 0; i < keys.length; i++) {
+    for (let j = i + 1; j < keys.length; j++) {
+      const a = keys[i];
+      const b = keys[j];
+      if (!byBand.has(a) || !byBand.has(b)) continue;
+      if (surname(a) !== surname(b) || editDistance(a, b) > 2) continue;
+      const ba = booksOf(a);
+      const bb = booksOf(b);
+      if ([...ba].some((x) => bb.has(x))) continue;
+      const [keep, drop] = ba.size >= bb.size ? [a, b] : [b, a];
+      byBand.get(keep)!.push(...byBand.get(drop)!);
+      byBand.delete(drop);
+    }
+  }
+}
+
 /**
  * Markets drawn as a list of named outcomes in a fixed order: the margins, the
  * tri bet, half-time/full-time and the correct score. None can be keyed by
@@ -1181,6 +1230,7 @@ export function buildMarkets(
         const key = r.normalized_selection || r.selection || '';
         (byBand.get(key) ?? byBand.set(key, []).get(key)!).push(r);
       }
+      if (def.id === 'first_goal_scorer') foldNearNames(byBand);
       keyedOn = 'band';
       selections = [...byBand.entries()]
         .map(([k, rs]) => {
@@ -1192,13 +1242,13 @@ export function buildMarkets(
       /*
        * A scorer market has no order of its own: it is forty players, and the
        * one a reader wants is the likeliest. Shortest price first, with
-       * "No Goalscorer" at the foot whatever it pays. It is drawn here, with
+       * "No Goalscorer" at the head whatever it pays. It is drawn here, with
        * the ladders, for the key — the stored slug is the same player across
        * books — not for the ordering.
        */
       if (def.id === 'first_goal_scorer') {
-        const last = (r: SelectionRow) => (/^no goal/i.test(r.label ?? '') ? 1 : 0);
-        selections.sort((a, b) => last(a) - last(b) || (a.bestPrice ?? Infinity) - (b.bestPrice ?? Infinity));
+        const first = (r: SelectionRow) => (/^no goal/i.test(r.label ?? '') ? 0 : 1);
+        selections.sort((a, b) => first(a) - first(b) || (a.bestPrice ?? Infinity) - (b.bestPrice ?? Infinity));
       }
     } else if (def.kind === 'outright') {
       // A flat field, one row per player, shortest price first. Merge a player's
