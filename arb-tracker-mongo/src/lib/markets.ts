@@ -668,6 +668,7 @@ const SIDE_MARKETS: MarketDef[] = [
   D('overtime', 'Overtime', 'flat'),
   D('correct_score', 'Correct Score', 'flat'),
   D('first_goal_scorer', 'First Goal Scorer', 'flat'),
+  D('anytime_goal_scorer', 'Anytime Goal Scorer', 'flat'),
   D('total_corners', 'Total Corners', 'total'),
 ];
 /** Leagues whose fixture is not two teams playing a game with a score. */
@@ -1079,6 +1080,9 @@ export interface BuiltMarkets {
  */
 const isMarginMarket = (id: string) => /(^|_)winning_margin(_5way)?$/.test(id);
 
+/** The scorer markets: one row a player, drawn the same way. */
+const isScorerMarket = (id: string) => id === 'first_goal_scorer' || id === 'anytime_goal_scorer';
+
 /** Edit distance, for names a book has spelt slightly differently. */
 function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -1134,7 +1138,7 @@ function foldNearNames(byBand: Map<string, OddsRow[]>): void {
  * side or by playerKey, and each has an order a reader expects.
  */
 const isLadderMarket = (id: string) =>
-  isMarginMarket(id) || id === 'tri_bet' || id === 'htft' || id === 'correct_score' || id === 'first_goal_scorer';
+  isMarginMarket(id) || id === 'tri_bet' || id === 'htft' || id === 'correct_score' || isScorerMarket(id);
 
 const HTFT_ORDER = ['home', 'draw', 'away'].flatMap((a) => ['home', 'draw', 'away'].map((b) => `${a}_${b}`));
 
@@ -1230,7 +1234,7 @@ export function buildMarkets(
         const key = r.normalized_selection || r.selection || '';
         (byBand.get(key) ?? byBand.set(key, []).get(key)!).push(r);
       }
-      if (def.id === 'first_goal_scorer') foldNearNames(byBand);
+      if (isScorerMarket(def.id)) foldNearNames(byBand);
       keyedOn = 'band';
       selections = [...byBand.entries()]
         .map(([k, rs]) => {
@@ -1246,7 +1250,7 @@ export function buildMarkets(
        * the ladders, for the key — the stored slug is the same player across
        * books — not for the ordering.
        */
-      if (def.id === 'first_goal_scorer') {
+      if (isScorerMarket(def.id)) {
         const first = (r: SelectionRow) => (/^no goal/i.test(r.label ?? '') ? 0 : 1);
         selections.sort((a, b) => first(a) - first(b) || (a.bestPrice ?? Infinity) - (b.bestPrice ?? Infinity));
       }
