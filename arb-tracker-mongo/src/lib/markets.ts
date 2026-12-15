@@ -667,6 +667,7 @@ const SIDE_MARKETS: MarketDef[] = [
   D('htft', 'Half Time / Full Time', 'flat'),
   D('overtime', 'Overtime', 'flat'),
   D('correct_score', 'Correct Score', 'flat'),
+  D('first_goal_scorer', 'First Goal Scorer', 'flat'),
   D('total_corners', 'Total Corners', 'total'),
 ];
 /** Leagues whose fixture is not two teams playing a game with a score. */
@@ -1084,7 +1085,7 @@ const isMarginMarket = (id: string) => /(^|_)winning_margin(_5way)?$/.test(id);
  * side or by playerKey, and each has an order a reader expects.
  */
 const isLadderMarket = (id: string) =>
-  isMarginMarket(id) || id === 'tri_bet' || id === 'htft' || id === 'correct_score';
+  isMarginMarket(id) || id === 'tri_bet' || id === 'htft' || id === 'correct_score' || id === 'first_goal_scorer';
 
 const HTFT_ORDER = ['home', 'draw', 'away'].flatMap((a) => ['home', 'draw', 'away'].map((b) => `${a}_${b}`));
 
@@ -1188,6 +1189,17 @@ export function buildMarkets(
         })
         .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2])
         .map((x) => x.row);
+      /*
+       * A scorer market has no order of its own: it is forty players, and the
+       * one a reader wants is the likeliest. Shortest price first, with
+       * "No Goalscorer" at the foot whatever it pays. It is drawn here, with
+       * the ladders, for the key — the stored slug is the same player across
+       * books — not for the ordering.
+       */
+      if (def.id === 'first_goal_scorer') {
+        const last = (r: SelectionRow) => (/^no goal/i.test(r.label ?? '') ? 1 : 0);
+        selections.sort((a, b) => last(a) - last(b) || (a.bestPrice ?? Infinity) - (b.bestPrice ?? Infinity));
+      }
     } else if (def.kind === 'outright') {
       // A flat field, one row per player, shortest price first. Merge a player's
       // spellings across books with playerKey — NOT normalized_selection, which
