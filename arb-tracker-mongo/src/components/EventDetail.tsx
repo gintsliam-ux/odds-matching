@@ -138,10 +138,35 @@ const MARKET_GROUPS: { key: string; label: string; kinds: MarketKind[] }[] = [
   { key: 'moneyline', label: 'Moneyline', kinds: ['h2h'] },
   { key: 'handicap', label: 'Handicap', kinds: ['spread'] },
   { key: 'totals', label: 'Totals', kinds: ['total'] },
-  { key: 'specials', label: 'Specials', kinds: ['flat'] },
   { key: 'margin', label: 'Margin', kinds: ['margin'] },
+  { key: 'specials', label: 'Specials', kinds: ['flat'] },
   { key: 'outright', label: 'Outright', kinds: ['outright'] },
 ];
+
+/**
+ * The period pills: every market of one half, quarter, period, set or inning.
+ *
+ * Bucketed on the market id's own prefix (`1h_spread`, `2q_total`), so which
+ * ones a game gets follows from what it prices: quarters and halves on
+ * basketball, halves on soccer, periods on ice hockey, the first set on
+ * tennis. They cut across the pills above rather than replace them — a 1st
+ * half line is under Handicap as well as under 1st Half.
+ */
+const PERIOD_GROUPS: { key: string; label: string }[] = [
+  { key: '1h', label: '1st Half' },
+  { key: '2h', label: '2nd Half' },
+  { key: '1q', label: '1st Qtr' },
+  { key: '2q', label: '2nd Qtr' },
+  { key: '3q', label: '3rd Qtr' },
+  { key: '4q', label: '4th Qtr' },
+  { key: '1p', label: '1st Period' },
+  { key: '2p', label: '2nd Period' },
+  { key: '3p', label: '3rd Period' },
+  { key: '1s', label: '1st Set' },
+  { key: '1inn', label: '1st Inning' },
+];
+/** The period a market id belongs to ("1h" for `1h_spread`), or null for the full game. */
+const periodOf = (id: string) => id.match(/^(\d(?:h|q|p|s|inn))_/)?.[1] ?? null;
 
 const isBaseball = (sport: string) => sport === 'Baseball';
 
@@ -273,12 +298,18 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
     const n = markets.filter((m) => g.kinds.includes(m.kind)).length;
     return n === 0 ? [] : [{ key: g.key, label: g.label, badge: n }];
   });
+  for (const g of PERIOD_GROUPS) {
+    const n = markets.filter((m) => periodOf(m.key) === g.key).length;
+    if (n) groupTabs.push({ key: g.key, label: g.label, badge: n });
+  }
   // A pill that disappears (the event's markets changed under a poll) must not
   // leave an empty grid selected.
   const activeGroup = groupTabs.some((g) => g.key === marketGroup) ? marketGroup : 'all';
   const activeKinds =
     MARKET_GROUPS.find((g) => g.key === activeGroup)?.kinds ?? MARKET_GROUPS[0].kinds;
-  const shownMarkets = markets.filter((m) => activeKinds.includes(m.kind));
+  const shownMarkets = PERIOD_GROUPS.some((g) => g.key === activeGroup)
+    ? markets.filter((m) => periodOf(m.key) === activeGroup)
+    : markets.filter((m) => activeKinds.includes(m.kind));
   // Selection labels carry a competitor name; map it back to its flag.
   const countryFor = (team: string) =>
     team === home ? event.homeCountry : team === away ? event.awayCountry : null;
