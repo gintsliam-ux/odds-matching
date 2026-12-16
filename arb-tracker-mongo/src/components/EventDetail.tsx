@@ -27,7 +27,7 @@ import { EventDetailsPanel } from './EventDetailsPanel';
 import { BetsPanel } from './BetsPanel';
 import { PropsPanel } from './PropsPanel';
 import { useCapabilities } from '../lib/capabilitiesContext';
-import { useTabParam, useViewParam } from '../lib/urlState';
+import { useTabParam, useTidyEventQuery, useViewParam } from '../lib/urlState';
 
 // Selection + Best (+ Betfair back/lay for two-sided events), then one column
 // per fixed-odds book. Golf outrights have no exchange, so those two drop out.
@@ -293,6 +293,7 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
   const tab: EventTab = tabs.some((t) => t.key === tabParam)
     ? (tabParam as EventTab)
     : 'markets';
+  useTidyEventQuery(tab);
 
   // Only offer a bucket this event actually prices, so no pill is ever a dead
   // end. "All" survives on its own; the rest appear as the markets do.

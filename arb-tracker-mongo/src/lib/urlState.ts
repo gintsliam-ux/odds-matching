@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 /**
@@ -73,6 +73,37 @@ export function useTabParam(fallback: string): [string, (v: string) => void] {
     [fallback, setParams],
   );
   return [value, set];
+}
+
+/** The old name of each tab's sub-tab parameter. */
+const LEGACY_VIEW: Record<string, string> = { markets: 'market', stats: 'stats', props: 'prop' };
+
+/**
+ * Rewrite an old-style query as soon as the page opens on one.
+ *
+ * Reading the old names kept saved links working, but left them looking as
+ * they did: `?stats=bets` with no tab opens Markets, where `stats` means
+ * nothing, and sat in the address bar until a tab was clicked. So on arrival
+ * the open tab's old parameter becomes `view`, the other tabs' are dropped,
+ * and the order is put right. A query already in the new form is untouched.
+ */
+export function useTidyEventQuery(tab: string): void {
+  const [params, setParams] = useSearchParams();
+  const messy = Object.values(LEGACY_VIEW).some((k) => params.has(k));
+  useEffect(() => {
+    if (!messy) return;
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        const own = LEGACY_VIEW[tab];
+        const carried = own ? next.get(own) : null;
+        for (const k of Object.values(LEGACY_VIEW)) next.delete(k);
+        if (carried && carried !== 'all' && !next.has('view')) next.set('view', carried);
+        return ordered(next);
+      },
+      { replace: true },
+    );
+  }, [messy, tab, setParams]);
 }
 
 /**
