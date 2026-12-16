@@ -141,8 +141,8 @@ const MARKET_GROUPS: { key: string; label: string; kinds: MarketKind[] }[] = [
   { key: 'margin', label: 'Margin', kinds: ['margin'] },
   // The markets priced a player a row: first and anytime goal scorer.
   { key: 'players', label: 'Players', kinds: ['player'] },
-  { key: 'specials', label: 'Specials', kinds: ['flat'] },
   { key: 'outright', label: 'Outright', kinds: ['outright'] },
+  { key: 'specials', label: 'Specials', kinds: ['flat'] },
 ];
 
 /**
@@ -300,10 +300,14 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
     const n = markets.filter((m) => g.kinds.includes(m.kind)).length;
     return n === 0 ? [] : [{ key: g.key, label: g.label, badge: n }];
   });
+  // Specials is the catch-all, so it goes last of all: after the periods too.
+  const specials = groupTabs.findIndex((g) => g.key === 'specials');
+  const tail = specials < 0 ? [] : groupTabs.splice(specials, 1);
   for (const g of PERIOD_GROUPS) {
     const n = markets.filter((m) => periodOf(m.key) === g.key).length;
     if (n) groupTabs.push({ key: g.key, label: g.label, badge: n });
   }
+  groupTabs.push(...tail);
   // A pill that disappears (the event's markets changed under a poll) must not
   // leave an empty grid selected.
   const activeGroup = groupTabs.some((g) => g.key === marketGroup) ? marketGroup : 'all';
