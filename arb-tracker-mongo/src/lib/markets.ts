@@ -425,7 +425,7 @@ export interface OddsRow {
 // Canonical market ids are shared across sports (spread, total, moneyline, …);
 // only the labels and which markets exist differ per sport. `kind` drives the
 // ladder shape. Markets with no rows are dropped, so a list can be a superset.
-export type MarketKind = 'h2h' | 'spread' | 'total' | 'outright' | 'flat' | 'margin';
+export type MarketKind = 'h2h' | 'spread' | 'total' | 'outright' | 'flat' | 'margin' | 'player';
 interface MarketDef {
   id: string;
   label: string;
@@ -667,8 +667,8 @@ const SIDE_MARKETS: MarketDef[] = [
   D('htft', 'Half Time / Full Time', 'flat'),
   D('overtime', 'Overtime', 'flat'),
   D('correct_score', 'Correct Score', 'flat'),
-  D('first_goal_scorer', 'First Goal Scorer', 'flat'),
-  D('anytime_goal_scorer', 'Anytime Goal Scorer', 'flat'),
+  D('first_goal_scorer', 'First Goal Scorer', 'player'),
+  D('anytime_goal_scorer', 'Anytime Goal Scorer', 'player'),
   D('total_corners', 'Total Corners', 'total'),
 ];
 /** Leagues whose fixture is not two teams playing a game with a score. */

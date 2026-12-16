@@ -134,11 +134,13 @@ function ordinal(n: number): string {
  * variants ride with their parent: a 1st-half line is still a handicap.
  */
 const MARKET_GROUPS: { key: string; label: string; kinds: MarketKind[] }[] = [
-  { key: 'all', label: 'All', kinds: ['h2h', 'spread', 'total', 'flat', 'margin', 'outright'] },
+  { key: 'all', label: 'All', kinds: ['h2h', 'spread', 'total', 'flat', 'margin', 'player', 'outright'] },
   { key: 'moneyline', label: 'Moneyline', kinds: ['h2h'] },
   { key: 'handicap', label: 'Handicap', kinds: ['spread'] },
   { key: 'totals', label: 'Totals', kinds: ['total'] },
   { key: 'margin', label: 'Margin', kinds: ['margin'] },
+  // The markets priced a player a row: first and anytime goal scorer.
+  { key: 'players', label: 'Players', kinds: ['player'] },
   { key: 'specials', label: 'Specials', kinds: ['flat'] },
   { key: 'outright', label: 'Outright', kinds: ['outright'] },
 ];
