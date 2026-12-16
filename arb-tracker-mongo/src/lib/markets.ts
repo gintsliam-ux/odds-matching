@@ -673,6 +673,8 @@ const SIDE_MARKETS: MarketDef[] = [
   D('correct_score', 'Correct Score', 'flat'),
   D('first_goal_scorer', 'First Goal Scorer', 'player'),
   D('anytime_goal_scorer', 'Anytime Goal Scorer', 'player'),
+  D('1h_first_goal_scorer', '1st Half — First Goal Scorer', 'player'),
+  D('2h_first_goal_scorer', '2nd Half — First Goal Scorer', 'player'),
   D('last_goal_scorer', 'Last Goal Scorer', 'player'),
   D('to_score_2_goals', 'To Score 2+ Goals', 'player'),
   D('to_score_3_goals', 'To Score 3+ Goals', 'player'),
@@ -1088,7 +1090,7 @@ export interface BuiltMarkets {
 const isMarginMarket = (id: string) => /(^|_)winning_margin(_5way)?$/.test(id);
 
 /** The scorer markets: one row a player, drawn the same way. */
-const isScorerMarket = (id: string) => /^((first|anytime|last)_goal_scorer|to_score_[23]_goals)$/.test(id);
+const isScorerMarket = (id: string) => /^((first|anytime|last)_goal_scorer|[12]h_first_goal_scorer|to_score_[23]_goals)$/.test(id);
 
 /** Edit distance, for names a book has spelt slightly differently. */
 function editDistance(a: string, b: string): number {
