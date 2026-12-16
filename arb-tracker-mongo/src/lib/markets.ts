@@ -1319,9 +1319,13 @@ export function buildMarkets(
       const textsDistinguish =
         texts.every(Boolean) && new Set(texts).size === grouped.length;
       selections = grouped.map(({ k, rs }) => {
-        const label = textsDistinguish
+        // A double chance leg is always written the one way, home first:
+        // books order the two teams as they please ("Fiorentina Or Napoli" on
+        // a Napoli home game), and the row is the same bet either way.
+        const canonical = isDoubleChance(def.id) ? canonicalFlatLabel(k, home, away) : null;
+        const label = canonical ?? (textsDistinguish
           ? prettyOutcome(rs[0].selection)
-          : canonicalFlatLabel(k, home, away) ?? prettyOutcome(rs[0].selection ?? k);
+          : canonicalFlatLabel(k, home, away) ?? prettyOutcome(rs[0].selection ?? k));
         return makeSelectionRow(books, k, label, rs);
       });
     } else if (def.kind === 'total') {

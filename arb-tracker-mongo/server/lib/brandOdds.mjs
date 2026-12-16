@@ -104,13 +104,46 @@ function sideOfName(name, home, away) {
   return null;
 }
 
+/**
+ * A double chance outcome in the other books' terms.
+ *
+ * The brands write it with their own short team names — "Atalanta Or Draw"
+ * where every book on the grid has "Atalanta Bergamasca Calcio Or Draw" — and
+ * with no canonical leg, so the grid had nothing but the text to group on and
+ * drew our price on a row of its own under the market it belongs to. And
+ * "Atalanta Or Genoa" fits neither team alone, so it found no outcome at all
+ * and was dropped.
+ *
+ * Read as two halves, each a team or the draw, it is one of three legs. The
+ * leg is what the grid keys on (`normalized_selection`), the label is the
+ * fixture's own names, and the outcome number is the surface's order for the
+ * three. Null when it is not recognisably one of them.
+ */
+const DC_ORDER = { home_draw: 1, draw_away: 2, home_away: 3 };
+function doubleChance(name, home, away) {
+  const text = String(name ?? '').trim();
+  const code = { '1x': 'home_draw', x2: 'draw_away', 12: 'home_away' }[text.toLowerCase().replace(/\s+/g, '')];
+  let leg = code ?? null;
+  if (!leg) {
+    const parts = text.split(/\s+or\s+|\s*[/&]\s*/i).filter(Boolean);
+    if (parts.length !== 2) return null;
+    const sides = new Set(parts.map((x) => (/^(the )?(draw|tie)$/i.test(x.trim()) ? 3 : sideOfName(x, home, away))));
+    if (sides.has(null) || sides.size !== 2) return null;
+    leg = sides.has(1) && sides.has(3) ? 'home_draw' : sides.has(2) && sides.has(3) ? 'draw_away' : 'home_away';
+  }
+  const selection = leg === 'home_draw' ? `${home} Or Draw` : leg === 'draw_away' ? `${away} Or Draw` : `${home} Or ${away}`;
+  return { leg, selection, outcomeNo: DC_ORDER[leg] };
+}
+
 /** The grid's row shape. Only the fields buildMarkets actually reads. */
-function row({ book, marketId, selection, outcomeNo, line, price, open, at, flucs, status }) {
+function row({ book, marketId, selection, normalized, outcomeNo, line, price, open, at, flucs, status }) {
   return {
     market_id: marketId,
     market_name: null,
     selection,
-    normalized_selection: null,
+    // Null except where the brand's wording has been read onto a canonical
+    // leg (double chance) — see doubleChance.
+    normalized_selection: normalized ?? null,
     line: line ?? null,
     line_group: line == null ? null : Math.abs(line),
     /*
@@ -305,8 +338,10 @@ function swiftRows(ev, { home, away, sport }) {
        */
       const p = parseBetMarket(mName, sName, sport);
       if (!p?.marketIds?.length) continue;
+      const dc = p.marketIds.some((id) => /double_chance/.test(id)) ? doubleChance(p.name || sName, home, away) : null;
       const outcomeNo =
-        p.kind === 'total' ? (p.side === 'over' ? 1 : 2)
+        dc ? dc.outcomeNo
+        : p.kind === 'total' ? (p.side === 'over' ? 1 : 2)
         : p.kind === 'btts' ? (/^yes$/i.test(p.name ?? '') ? 1 : /^no$/i.test(p.name ?? '') ? 2 : null)
         : swiftSide(sName, ev) ?? sideOfName(p.name || sName, home, away);
       if (outcomeNo == null) continue;
@@ -324,7 +359,8 @@ function swiftRows(ev, { home, away, sport }) {
       out.push(row({
         book: SWIFT_BOOK,
         marketId,
-        selection: sName,
+        selection: dc ? dc.selection : sName,
+        normalized: dc?.leg,
         outcomeNo,
         line: p.line ?? null,
         price,
@@ -684,14 +720,16 @@ async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()
       // The name first on a team market, the role only as the fallback: the
       // book had St Louis as SELECTION_ROLE_HOME for a game played in Utah,
       // and the role put the wrong team's price on each row.
-      const outcomeNo =
+      const dc = base === 'double_chance' ? doubleChance(sel?.name, home, away) : null;
+      const outcomeNo = dc ? dc.outcomeNo :
         (/moneyline|spread/.test(base) ? sideOfName(sel?.name ?? '', home, away) : null) ??
         outcomeOfRole(sel.role, sel, home, away);
       if (outcomeNo == null) continue;
       out.push(row({
         book: MYBET_BOOK,
         marketId: id,
-        selection: sel.name ?? null,
+        selection: dc ? dc.selection : sel.name ?? null,
+        normalized: dc?.leg,
         outcomeNo,
         // Only the alternates state a line; the main ones do not carry it
         // anywhere, which is why those keep coming from the event record.
