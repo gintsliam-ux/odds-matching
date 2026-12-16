@@ -1206,8 +1206,32 @@ export function buildMarkets(
     ...(LEAGUE_MARKETS[leagueId] ?? TEAM_DEFAULT),
     ...(NO_SIDE_MARKETS.has(leagueId) ? [] : SIDE_MARKETS),
   ];
-  for (const def of defs) {
-    const marketRows = rows.filter((r) => r.market_id === def.id);
+  /*
+   * A tri bet is one three-outcome market PER THRESHOLD, not one market.
+   *
+   * "Cavaliers 11+ / Either 1-10 / Spurs 11+" is a whole book on its own, and
+   * so is the 1-5 and the 1-15: TAB lists seven of them on an NBA game. Drawn
+   * as one market they were twenty-one rows under a single heading with
+   * nothing to say where one bet ended and the next began. Each threshold is
+   * its own group here, named for its band.
+   *
+   * Keyed on the whole number of the line, so a book that writes the same
+   * threshold as 5.5 lands with one that writes 5.
+   */
+  const jobs = defs.flatMap((def) => {
+    const all = rows.filter((r) => r.market_id === def.id);
+    if (def.id !== 'tri_bet') return [{ def, marketRows: all, key: def.id, label: def.label }];
+    const band = (r: OddsRow) => Math.floor(r.line ?? 0);
+    return [...new Set(all.map(band))]
+      .sort((a, b) => a - b)
+      .map((n) => ({
+        def,
+        marketRows: all.filter((r) => band(r) === n),
+        key: `tri_bet_${n}`,
+        label: n > 0 ? `Tri Bet — 1-${n}` : def.label,
+      }));
+  });
+  for (const { def, marketRows, key, label } of jobs) {
     if (marketRows.length === 0) continue;
 
     // A 3-way market with only one book is noise when the 2-way moneyline is
@@ -1403,8 +1427,8 @@ export function buildMarkets(
     const nd = <T,>(f: (r: OddsRow) => T) =>
       new Set(marketRows.map(f).filter((v) => v != null && v !== '')).size;
     groups.push({
-      key: def.id,
-      label: def.label.replace('{home}', home).replace('{away}', away),
+      key,
+      label: label.replace('{home}', home).replace('{away}', away),
       kind: def.kind,
       selections,
       diag: {
