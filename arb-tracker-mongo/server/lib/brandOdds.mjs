@@ -581,6 +581,8 @@ const MYBET_MARKET = {
   'draw-no-bet': 'dnb',
   'double-chance': 'double_chance',
   'both-teams-score': 'btts',
+  // Full game only, and placed by hand below: see the tri bet block.
+  tribet: 'tri_bet',
   'alt-line-home': 'spread',
   'alt-line-away': 'spread',
   'alt-total-over': 'total',
@@ -711,6 +713,49 @@ async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()
       base === 'moneyline_3way' && DRAW_IS_A_RESULT.has(sportKey(sport))
         ? `${prefix}moneyline`
         : `${prefix}${base}`;
+    /*
+     * The tri bet, one three-outcome market a threshold.
+     *
+     * Mybet names the threshold in the market ("Tri Bet (5.5)") and writes the
+     * outcomes as a bare team and "Neither by more than 5.5". The grid's rows,
+     * which are TAB's, are "<team> 6+" and "Either 1-5" on line 5 — the same
+     * three outcomes — so they are rewritten onto those, with the slug TAB's
+     * rows carry so one outcome is one row. Full game only: the grid has no
+     * tri bet for a half or a quarter. A tri bet with no threshold to read
+     * ("Over Points / Either Team Under Points") is left out.
+     */
+    if (base === 'tri_bet') {
+      if (prefix !== '') continue;
+      const stated = [d.name, ...(d.selections ?? []).map((x) => x?.name)]
+        .map((x) => String(x ?? '').match(/(?:\(|more than\s+)(\d+(?:\.\d+)?)/i)?.[1])
+        .find(Boolean);
+      const n = stated == null ? NaN : Math.floor(Number(stated));
+      if (!Number.isFinite(n) || n < 1) continue;
+      const slug = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      for (const sel of d.selections ?? []) {
+        const fixed = sel?.products?.FixedWin ?? {};
+        const price = num(fixed.price);
+        if (price == null) continue;
+        const name = String(sel?.name ?? '');
+        const side = /\b(n)?either\b/i.test(name) ? 0 : sideOfName(name, home, away);
+        if (side == null || side === 3) continue;
+        const team = side === 1 ? home : away;
+        out.push(row({
+          book: MYBET_BOOK,
+          marketId: 'tri_bet',
+          selection: side === 0 ? `Either 1-${n}` : `${team} ${n + 1}+`,
+          normalized: side === 0 ? `either_1_${n}` : slug(`${team} ${n + 1} plus`),
+          outcomeNo: null,
+          line: n,
+          price,
+          open: num(fixed.opening_price),
+          at: d.updated_at ?? null,
+          status: mybetStateOf(d, sel),
+          flucs: moves.get(`${d.marketKey}|${sel.key}`) ?? [],
+        }));
+      }
+      continue;
+    }
     const alt = d.market_type_code.startsWith('alt-');
     for (const sel of d.selections ?? []) {
       if (sideDraw && isTie(sel)) continue;

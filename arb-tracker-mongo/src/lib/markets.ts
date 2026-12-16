@@ -1172,6 +1172,109 @@ function ladderRank(id: string, r: OddsRow, home: string, away: string): [number
   return marginRank(sel, home, away);
 }
 
+/** One band of a margin: the team, where it starts and ends, and its label without the team. */
+function marginBand(selection: string): { team: string; lo: number; hi: number; label: string } | null {
+  const m = selection.match(/^(.*?)\s+(\d+)(?:-(\d+)|(\+))?$/);
+  if (!m) return null;
+  const lo = Number(m[2]);
+  const hi = m[4] ? Infinity : m[3] ? Number(m[3]) : lo;
+  return { team: m[1].trim(), lo, hi, label: `${m[2]}${m[4] ? '+' : m[3] ? `-${m[3]}` : ''}` };
+}
+
+/**
+ * The separate ladders inside one winning-margin market.
+ *
+ * Books cut the margin differently and each cut is its own market: on one NBA
+ * game bet365 sells 1-2 / 3-6 / 7-9, TAB 1-4 / 5-8 / 9-12, Ladbrokes and
+ * Sportsbet 1-5 / 6-10 / 11-15, and Fanatics three ladders at once under the
+ * one name (fives, tens, and 1-10 / 11+). Drawn together that was forty-four
+ * overlapping rows a side, and a price for "1-5" sitting between "1-4" and
+ * "1-10" as though the three were one book of outcomes.
+ *
+ * A ladder is found per book, per side, as a run of bands that follow one
+ * another from 1 upward — the next band starts where the last ended, and where
+ * a book offers two that do (11-15 and 11-20) the one as wide as the ladder's
+ * first band continues it. An open band nobody leads into ("11+" beside
+ * "1-10") makes a two-band ladder with the band that ends before it.
+ *
+ * Ladders are the same across books when their first two bands agree, which
+ * is also what names them ("1-5, 6-10"). A book's Draw goes with every ladder
+ * it has. Rows that parse as no band stay with the first ladder rather than
+ * vanish.
+ */
+function marginLadders(rows: OddsRow[]): { key: string; more: boolean; rows: OddsRow[] }[] {
+  type Band = NonNullable<ReturnType<typeof marginBand>>;
+  const byBookSide = new Map<string, { row: OddsRow; band: Band }[]>();
+  const loose: OddsRow[] = [];
+  for (const r of rows) {
+    const band = marginBand(r.selection ?? '');
+    if (!band) { loose.push(r); continue; }
+    const k = `${r.sportsbook}\u0000${band.team}`;
+    (byBookSide.get(k) ?? byBookSide.set(k, []).get(k)!).push({ row: r, band });
+  }
+  const ladders = new Map<string, { first: number; len: number; rows: Set<OddsRow>; books: Set<string> }>();
+  const put = (chain: { row: OddsRow; band: Band }[]) => {
+    const key = chain.slice(0, 2).map((x) => x.band.label).join(', ');
+    const l = ladders.get(key) ?? { first: chain[0].band.hi, len: 0, rows: new Set<OddsRow>(), books: new Set<string>() };
+    l.len = Math.max(l.len, chain.length);
+    for (const x of chain) { l.rows.add(x.row); l.books.add(x.row.sportsbook); }
+    ladders.set(key, l);
+  };
+  for (const items of byBookSide.values()) {
+    const used = new Set<OddsRow>();
+    const starts = items.filter((x) => x.band.lo === 1).sort((a, b) => a.band.hi - b.band.hi);
+    const chains: { row: OddsRow; band: Band }[][] = [];
+    for (const start of starts) {
+      const chain = [start];
+      const width = start.band.hi - start.band.lo;
+      for (;;) {
+        const last = chain[chain.length - 1].band;
+        if (last.hi === Infinity) break;
+        const next = items.filter((x) => x.band.lo === last.hi + 1);
+        const closed = next.filter((x) => x.band.hi !== Infinity);
+        // The band as wide as the ladder's first continues it; failing that
+        // the open one ends it ("21+" after 11-20, not the fives' 21-25);
+        // failing that a lone closed band is an uneven ladder's next step
+        // (bet365's 1-2, 3-6, 7-9).
+        const pick =
+          closed.find((x) => x.band.hi - x.band.lo === width) ??
+          next.find((x) => x.band.hi === Infinity) ??
+          (closed.length === 1 ? closed[0] : undefined);
+        if (!pick) break;
+        chain.push(pick);
+      }
+      for (const x of chain) used.add(x.row);
+      chains.push(chain);
+    }
+    for (const x of items) {
+      if (used.has(x.row)) continue;
+      // An open band with no ladder leading into it pairs with the band that
+      // ends just before it; anything else joins the book's first ladder.
+      const lead = x.band.hi === Infinity ? items.find((y) => y.band.lo === 1 && y.band.hi === x.band.lo - 1) : undefined;
+      if (lead) chains.push([lead, x]);
+      else if (chains.length) chains[0].push(x);
+      else chains.push([x]);
+    }
+    for (const chain of chains) put(chain);
+  }
+  const out = [...ladders.entries()]
+    .sort((a, b) => a[1].first - b[1].first || a[0].localeCompare(b[0], undefined, { numeric: true }))
+    .map(([key, l]) => ({
+      key,
+      more: l.len > 2,
+      rows: [
+        ...l.rows,
+        // The draw, from each book that is on this ladder.
+        ...loose.filter((r) => /^(draw|tie)$/i.test((r.selection ?? '').trim()) && l.books.has(r.sportsbook)),
+      ],
+    }));
+  if (out.length) {
+    const strays = loose.filter((r) => !/^(draw|tie)$/i.test((r.selection ?? '').trim()));
+    out[0].rows.push(...strays);
+  }
+  return out;
+}
+
 /**
  * Where a margin outcome sits in its ladder: the home side's bands from the
  * narrowest up, then the away side's, then the draw. Books cut the bands
@@ -1220,6 +1323,19 @@ export function buildMarkets(
    */
   const jobs = defs.flatMap((def) => {
     const all = rows.filter((r) => r.market_id === def.id);
+    if (isMarginMarket(def.id)) {
+      // One market per ladder — see marginLadders. A market with a single
+      // ladder keeps its plain name.
+      const ladders = marginLadders(all);
+      if (ladders.length > 1) {
+        return ladders.map((l) => ({
+          def,
+          marketRows: l.rows,
+          key: `${def.id}:${l.key}`,
+          label: `${def.label} — ${l.key}${l.more ? ', …' : ''}`,
+        }));
+      }
+    }
     if (def.id !== 'tri_bet') return [{ def, marketRows: all, key: def.id, label: def.label }];
     const band = (r: OddsRow) => Math.floor(r.line ?? 0);
     return [...new Set(all.map(band))]
