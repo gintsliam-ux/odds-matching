@@ -8,7 +8,7 @@ import { BookmakerLogo } from './BookmakerLogo';
 import { TeamLogo } from './TeamLogo';
 import { PanelNotice, SubTabs, type SubTab } from './EventTabs';
 import { RowsSkeleton } from './Skeleton';
-import { useParam } from '../lib/urlState';
+import { useParam, useViewParam } from '../lib/urlState';
 
 /** "Player Points + Rebounds" -> "Points + Rebounds"; the quarter stays in front. */
 const shortMarket = (m: string) => m.replace(/Player /, '').replace(/^1st Quarter /, 'Q1 ');
@@ -198,7 +198,7 @@ export function PropsPanel({
 }) {
   const [data, setData] = useState<FixtureProps | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [market, setMarket] = useParam('prop', 'all');
+  const [market, setMarket] = useViewParam('prop', 'all');
   const [lines, setLines] = useParam('lines', 'main');
   const [side, setSide] = useParam('team', 'all');
   const [query, setQuery] = useState('');

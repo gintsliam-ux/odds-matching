@@ -27,7 +27,7 @@ import { EventDetailsPanel } from './EventDetailsPanel';
 import { BetsPanel } from './BetsPanel';
 import { PropsPanel } from './PropsPanel';
 import { useCapabilities } from '../lib/capabilitiesContext';
-import { useParam } from '../lib/urlState';
+import { useTabParam, useViewParam } from '../lib/urlState';
 
 // Selection + Best (+ Betfair back/lay for two-sided events), then one column
 // per fixed-odds book. Golf outrights have no exchange, so those two drop out.
@@ -241,8 +241,8 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
    * left out — the ordinary view keeps a clean URL and what is in the query is
    * what somebody actually chose.
    */
-  const [tabParam, setTab] = useParam('tab', 'markets');
-  const [marketGroup, setMarketGroup] = useParam('market', 'all');
+  const [tabParam, setTab] = useTabParam('markets');
+  const [marketGroup, setMarketGroup] = useViewParam('market', 'all');
   const [shownId, setShownId] = useState(event.id);
   // A deployed instance reads the public odds surface, which publishes no bets
   // and no mapping tables. Those tabs are dropped rather than shown empty.

@@ -18,6 +18,92 @@ import { useSearchParams } from 'react-router-dom';
  * so the common view has a clean URL and what remains in it is what somebody
  * actually chose.
  */
+/**
+ * One order for the query, whatever was clicked last.
+ *
+ * `tab` first and `view` second, then everything else as it stood. Written in
+ * the order things were touched, the same view came out as `?stats=bets&tab=stats`
+ * one time and `?tab=stats&stats=bets` the next, and two links to one place
+ * should be one link.
+ */
+const LEAD = ['tab', 'view'];
+function ordered(params: URLSearchParams): URLSearchParams {
+  const out = new URLSearchParams();
+  for (const k of LEAD) for (const v of params.getAll(k)) out.append(k, v);
+  for (const [k, v] of params) if (!LEAD.includes(k)) out.append(k, v);
+  return out;
+}
+
+/**
+ * What belongs to ONE tab of the event page, and so goes when the tab does.
+ *
+ * `view` is the sub-tab of whichever tab is open — the market group on
+ * Markets, All / Leaders / Bets on Stats, the prop market on Props — and
+ * `lines` and `team` are the Props filters. The last three are the names
+ * those sub-tabs used to be written under (`market=specials`, `stats=bets`,
+ * `prop=points`): still read, so a link somebody saved opens where it did,
+ * and cleared here so they do not linger.
+ */
+const TAB_SCOPED = ['view', 'lines', 'team', 'market', 'stats', 'prop'];
+
+/**
+ * The event page's tab.
+ *
+ * Changing it drops the tab-scoped parameters. They used to stay: open Bets
+ * under Stats, look at Specials under Markets, end on Details, and the
+ * address read `?stats=bets&market=specials&tab=details` — three tabs' state
+ * describing one, and it followed you to the next event.
+ */
+export function useTabParam(fallback: string): [string, (v: string) => void] {
+  const [params, setParams] = useSearchParams();
+  const value = params.get('tab') ?? fallback;
+  const set = useCallback(
+    (v: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const k of TAB_SCOPED) next.delete(k);
+          if (!v || v === fallback) next.delete('tab');
+          else next.set('tab', v);
+          return ordered(next);
+        },
+        { replace: true },
+      );
+    },
+    [fallback, setParams],
+  );
+  return [value, set];
+}
+
+/**
+ * The open tab's sub-tab: `?tab=stats&view=bets`, `?tab=markets&view=specials`.
+ *
+ * One name for all of them, because only one tab is open at a time and the
+ * tab already says whose view it is. `legacy` is the name this sub-tab was
+ * written under before; it is read when `view` is absent and removed on the
+ * first change.
+ */
+export function useViewParam(legacy: string, fallback: string): [string, (v: string) => void] {
+  const [params, setParams] = useSearchParams();
+  const value = params.get('view') ?? params.get(legacy) ?? fallback;
+  const set = useCallback(
+    (v: string) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete(legacy);
+          if (!v || v === fallback) next.delete('view');
+          else next.set('view', v);
+          return ordered(next);
+        },
+        { replace: true },
+      );
+    },
+    [legacy, fallback, setParams],
+  );
+  return [value, set];
+}
+
 export function useParam(key: string, fallback: string): [string, (v: string) => void] {
   const [params, setParams] = useSearchParams();
   const value = params.get(key) ?? fallback;
@@ -29,7 +115,7 @@ export function useParam(key: string, fallback: string): [string, (v: string) =>
           const next = new URLSearchParams(prev);
           if (!v || v === fallback) next.delete(key);
           else next.set(key, v);
-          return next;
+          return ordered(next);
         },
         { replace: true },
       );

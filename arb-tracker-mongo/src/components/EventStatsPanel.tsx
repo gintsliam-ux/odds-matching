@@ -4,7 +4,7 @@ import { fetchBets, fetchPlayerStats, type Bet, type FixtureBets, type PlayerSta
 import { PanelNotice, SubTabs } from './EventTabs';
 import { StatBetsSkeleton, StatsSkeleton } from './Skeleton';
 import type { SportEvent } from '../lib/types';
-import { useParam } from '../lib/urlState';
+import { useViewParam } from '../lib/urlState';
 import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { TeamLogo } from './TeamLogo';
 import { IdChip } from './IdChip';
@@ -1222,7 +1222,7 @@ export function EventStatsPanel({
    * thing people send each other, and it was unaddressable — every sub-tab was
    * the same link and a refresh went back to All.
    */
-  const [viewParam, setView] = useParam('stats', 'all');
+  const [viewParam, setView] = useViewParam('stats', 'all');
   const view = (['all', 'leaders', 'bets'] as const).includes(viewParam as never)
     ? (viewParam as 'all' | 'leaders' | 'bets')
     : 'all';
