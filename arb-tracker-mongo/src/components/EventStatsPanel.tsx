@@ -416,7 +416,7 @@ function namesPlayer(bet: Bet, players: PlayerStatLine[]): Match {
   return { player: hit[0], exact: false };
 }
 
-function landed(bet: Bet, match: Match, done: boolean): Landed {
+function landed(bet: Bet, _match: Match, _done: boolean): Landed {
   const r = (bet.result ?? '').toLowerCase();
   if (/cancel|void|refund/.test(r)) return 'void';
   if (/^won\b/.test(r) || /^return @/.test(r)) return 'won';

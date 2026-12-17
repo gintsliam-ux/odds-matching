@@ -10,6 +10,7 @@ import { fetchMovers, type Mover, type Movers } from '../lib/db';
 import { BookmakerLogo } from '../components/BookmakerLogo';
 import { brandById } from '../lib/markets';
 import { eventSlug } from '../lib/routing';
+import { sportName } from '../lib/sportName';
 import { marketIdLabel } from '../lib/marketLabel';
 
 /** The brand record the logo wants, or just the id when we do not know it. */
@@ -103,7 +104,7 @@ function Row({ m }: { m: Mover }) {
           >
             {m.name}
           </Link>
-          <span className="block truncate text-[11px] text-slate-600">{[m.sport, m.league].filter(Boolean).join(' · ')}</span>
+          <span className="block truncate text-[11px] text-slate-600">{[sportName(m.sport), m.league].filter(Boolean).join(' · ')}</span>
         </td>
         <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">{marketIdLabel(m.market)}</td>
         <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={m.selection}>
@@ -300,7 +301,7 @@ export function MoversPage() {
           <span className="mx-1 h-4 w-px bg-surface-border" />
           <Dropdown value={sport} onChange={setSport} label="Sport" active={sport !== 'all'}>
             <option value="all">All sports</option>
-            {sports.map((s) => <option key={s} value={s}>{s}</option>)}
+            {sports.map((s) => <option key={s} value={s}>{sportName(s)}</option>)}
           </Dropdown>
           <span className="ml-auto flex items-center gap-2 text-xs text-slate-600">
             {busy && data && <Loader2 size={13} className="animate-spin text-slate-500" aria-label="Loading" />}

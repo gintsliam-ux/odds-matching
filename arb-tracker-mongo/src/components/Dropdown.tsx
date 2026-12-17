@@ -15,6 +15,7 @@ export function Dropdown({
   onChange,
   label,
   active = false,
+  full = false,
   children,
 }: {
   value: string;
@@ -22,15 +23,17 @@ export function Dropdown({
   /** What it chooses, for a screen reader: there is no visible label. */
   label: string;
   active?: boolean;
+  /** Fill the width of its container (a sidebar), not just its own text. */
+  full?: boolean;
   children: ReactNode;
 }) {
   return (
-    <span className="relative inline-flex items-center">
+    <span className={`relative items-center ${full ? 'flex w-full' : 'inline-flex'}`}>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}
-        className={`cursor-pointer appearance-none rounded-md border bg-surface py-1.5 pl-3 pr-8 text-xs outline-none transition hover:border-slate-600 focus:border-emerald-500/60 [&>option]:bg-surface-raised [&>option]:text-slate-100 ${
+        className={`${full ? 'w-full ' : ''}cursor-pointer appearance-none rounded-md border bg-surface py-1.5 pl-3 pr-8 text-xs outline-none transition hover:border-slate-600 focus:border-emerald-500/60 [&>option]:bg-surface-raised [&>option]:text-slate-100 ${
           active ? 'border-emerald-500/50 text-emerald-200' : 'border-surface-border text-slate-300'
         }`}
       >

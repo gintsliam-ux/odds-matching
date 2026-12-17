@@ -7,6 +7,8 @@ import { CheckCircle2, ChevronDown, Clock } from 'lucide-react';
 import { fetchSettlement, type Settlement, type SettlementEvent } from '../lib/db';
 import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { eventSlug } from '../lib/routing';
+import { sportName } from '../lib/sportName';
+import { IdChip } from '../components/IdChip';
 
 /**
  * Every game that has started and still has a bet open on it.
@@ -247,7 +249,7 @@ export default function SettlementPage() {
                           <span className="block truncate text-sm text-slate-200">{e.name ?? e.key}</span>
                         )}
                         <span className="block truncate text-[11px] text-slate-600">
-                          {[e.sport, e.tournament].filter(Boolean).join(' · ')}
+                          {[sportName(e.sport), e.tournament].filter(Boolean).join(' · ')}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-1.5">
@@ -292,8 +294,9 @@ export default function SettlementPage() {
                                 {b.market}
                                 {b.outcome ? ` · ${b.outcome}` : ''}
                               </span>
-                              <span className="ml-auto shrink-0 text-slate-600">
-                                bet {b.betId} · user {b.userId}
+                              <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                                <IdChip value={b.betId} title="Bet" />
+                                <IdChip value={b.userId} title="User" />
                               </span>
                             </div>
                           ))}

@@ -8,6 +8,8 @@ import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { fetchLateBets, type LateBets } from '../lib/db';
 import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { eventSlug } from '../lib/routing';
+import { sportName } from '../lib/sportName';
+import { IdChip } from '../components/IdChip';
 
 /**
  * Bets taken after the game had started.
@@ -222,7 +224,7 @@ export default function LateBetsPage() {
                     ) : (
                       <span className="block truncate text-sm text-slate-200" title={b.event ?? ''}>{b.event ?? '(unnamed)'}</span>
                     )}
-                    <span className="block truncate text-[11px] capitalize text-slate-600">{b.sport}</span>
+                    <span className="block truncate text-[11px] text-slate-600">{sportName(b.sport)}</span>
                   </td>
                   <td className="max-w-[12rem] truncate px-3 py-1.5 text-xs text-slate-400" title={b.market ?? ''}>{b.market ?? '–'}</td>
                   <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={b.outcome ?? ''}>{b.outcome ?? '–'}</td>
@@ -249,8 +251,11 @@ export default function LateBetsPage() {
                       </span>
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-600">
-                    {b.betId} · {b.userId}
+                  <td className="whitespace-nowrap px-3 py-1.5">
+                    <span className="flex items-center justify-end gap-1.5">
+                      <IdChip value={b.betId} title="Bet" />
+                      <IdChip value={b.userId} title="User" />
+                    </span>
                   </td>
                 </tr>
               ))}

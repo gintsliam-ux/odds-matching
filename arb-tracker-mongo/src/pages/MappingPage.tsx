@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { sportName } from '../lib/sportName';
 import { SignOut } from '../components/SignOut';
 import { AlertTriangle, Check, Link2, Link2Off, Loader2, Pencil, Plus, Search, Users } from 'lucide-react';
 import { CompetitionPicker } from '../components/CompetitionPicker';
@@ -629,7 +630,7 @@ export default function MappingPage() {
                     : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
                 }`}
               >
-                {name}
+                {sportName(name)}
                 {outstanding > 0 && (
                   <span
                     className={`rounded px-1 text-[10px] tabular-nums ${

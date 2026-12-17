@@ -2010,6 +2010,8 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
     const deadline = Date.now() + (closing ? CLOSING_BUDGET_MS : Infinity);
     const queue = needFull.slice();
     let dropped = 0;
+    let failed = 0;
+    let empty = 0;
     const lane = async () => {
       const out = [];
       while (queue.length) {
@@ -2043,9 +2045,14 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
          * asking for opens here would have ADDED forty requests to every
          * twenty-second ticker build to fetch a column it does not read.
          */
+        // A failed request used to vanish here: the fixture simply had no
+        // prices and its bets read as "no close". Counted now, apart from the
+        // fixtures that answered with nothing, so a thin settled view can say
+        // which of the two it is.
         const got = await apiOddsForFixture(fixtureId, sport, { currentOnly: !closing, opens: false })
-          .catch(() => []);
-        for (const r of got) out.push(r);
+          .catch(() => { failed += 1; return null; });
+        if (got && !got.length) empty += 1;
+        for (const r of got ?? []) out.push(r);
       }
       return out;
     };
@@ -2058,6 +2065,8 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
       // price" is the first question to ask of a thin settled view, and a
       // missing key reads as a coverage problem that is not there.
       timings.droppedFixtures = dropped;
+      timings.failedFixtures = failed;
+      timings.emptyFixtures = empty;
     }
     rows = [...rows, ...extra.flat()];
   }

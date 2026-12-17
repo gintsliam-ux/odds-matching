@@ -673,7 +673,7 @@ export default function PendingBetsPage() {
                       {bookLine.length === 0 ? (
                         <span className="text-slate-700">–</span>
                       ) : (
-                        <span className="grid grid-cols-[repeat(6,3.5rem)] gap-x-1.5 gap-y-0.5">
+                        <span className={`grid gap-x-1.5 gap-y-0.5 ${settled ? 'grid-cols-[repeat(3,3.4rem)] 2xl:grid-cols-[repeat(5,3.5rem)]' : 'grid-cols-[repeat(4,3.4rem)] 2xl:grid-cols-[repeat(6,3.5rem)]'}`}>
                           {bookLine.map(([id, p]) => {
                             const info = brandById(id);
                             const isBest = p === top && id !== 'betfair' && id !== 'betfair_lay';

@@ -587,6 +587,9 @@ export async function settledBets() {
       from: enriched.length ? String(enriched[enriched.length - 1].placedAt ?? '').slice(0, 10) : null,
       fixtures: timings.fullFixtures ?? null,
       dropped: timings.droppedFixtures ?? 0,
+      // Fixtures whose price request failed, and ones that answered empty.
+      failedFixtures: timings.failedFixtures ?? 0,
+      emptyFixtures: timings.emptyFixtures ?? 0,
       // EM and its totals are joined on per request by attachEm, not cached here.
     },
     ...(pricesError ? { pricesError } : {}),

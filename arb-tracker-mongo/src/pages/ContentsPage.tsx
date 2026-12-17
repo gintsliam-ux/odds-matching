@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle, BookOpen, CalendarDays, Check, ChevronDown, Clock, Hourglass, LayoutGrid, Link2, Minus, Radio,
-  TrendingDown, Trophy, Users as UsersIcon,
+  Scale, TrendingDown, Trophy, Users as UsersIcon,
 } from 'lucide-react';
 import { SignOut } from '../components/SignOut';
 import { useAuth } from '../lib/useAuth';
@@ -102,6 +102,7 @@ const PAGES: Page[] = [
       'Each row is one bet: who took it, the selection, the stake and the price they got.',
       'Beside it is what the other books were showing on the same outcome, so a price can be judged against the market.',
       'Player props (points, rebounds, touchdowns and so on) are priced against the other books too.',
+      'The Books column lists every book that prices the bet, best first; the Books switch brings back a fixed column for each book.',
     ],
   },
   {
@@ -114,6 +115,21 @@ const PAGES: Page[] = [
       'The move leads each row: where the market was, where it is now, and the change in implied probability.',
       'Lagging rows come first, tinted green: a book still showing the old price after the market has shortened.',
       'Click a fixture name to open its event page.',
+      'The number in the Books column opens every book on that row: its price, where it came from and how far it has moved.',
+    ],
+  },
+  {
+    title: 'Arb Tracker',
+    icon: Scale,
+    path: '/arbs',
+    gate: 'notSupport',
+    bets: true,
+    summary: 'Selections where Swiftbet or Mybet is a bigger price than every other book.',
+    points: [
+      'Each row is one of our prices set against the best other book on the same market, line and side, with how far over it is.',
+      'Covers game markets, winning margins, tri bets and NBA, NFL, NBL and Euroleague player props.',
+      'The number in the Books column opens every book that prices the selection, read fresh when you open it.',
+      'Narrow by brand, how far over, price, how many other books price it, and how soon the game starts. The next 12 hours load first, then the rest of the window.',
     ],
   },
   {
@@ -136,11 +152,11 @@ const PAGES: Page[] = [
     path: '/settlement',
     gate: 'desk',
     bets: true,
-    summary: 'Games that have finished but still have bets we have not resulted.',
+    summary: 'Games that have started and still have bets open: the ones over and not resulted, and the ones still going.',
     points: [
-      'The clock counts from when the game finished, not from kick-off, so a match at half time is not listed.',
-      'Set how many minutes overdue a game must be to appear (30 by default). Amber is over an hour, red over two.',
-      'An empty page is the good outcome. It refreshes every minute.',
+      'A game that is over with open bets is marked Missing once it has waited long enough (30 minutes by default); the wait counts from when the game finished, not from kick-off.',
+      'Games still in play are listed too, so you can see what is about to need resulting. Missing settlement narrows to the overdue ones.',
+      'The brand switch shows one book\'s bets. The number in the Bets column opens the bets on that game. It refreshes every minute.',
     ],
   },
   {
@@ -153,7 +169,8 @@ const PAGES: Page[] = [
     points: [
       'We do not offer in-play betting online, so each of these is a market that should have been closed.',
       'Sorted by how late the bet was. Amber is 15 minutes or more after the start, red an hour or more.',
-      'Choose how late a bet must be to count, and how many hours back to look (24 by default).',
+      'Lateness is measured from when the game actually started where that is known, not the advertised time.',
+      'Choose the brand, how late a bet must be to count, and how many hours back to look (24 by default).',
     ],
   },
   {

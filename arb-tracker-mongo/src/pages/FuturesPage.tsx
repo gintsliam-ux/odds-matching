@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Dropdown } from '../components/Dropdown';
 import { Search, Trophy } from 'lucide-react';
 import { LeagueBadge } from '../components/LeagueBadge';
 import { SignOut } from '../components/SignOut';
@@ -414,18 +415,10 @@ export default function FuturesPage() {
                 className="min-w-0 flex-1 bg-transparent text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none"
               />
             </label>
-            <select
-              value={sport}
-              onChange={(e) => setSport(e.target.value)}
-              className="w-full rounded-md border border-surface-border bg-surface px-2 py-1.5 text-xs text-slate-300 outline-none"
-            >
+            <Dropdown value={sport} onChange={setSport} label="Sport" active={sport !== 'all'} full>
               <option value="all">All sports</option>
-              {sports.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+              {sports.map((s) => <option key={s} value={s}>{s}</option>)}
+            </Dropdown>
             <div className="space-y-0.5">
               <Toggle on={oursOnly} onChange={setOursOnly}>Priced by mybet or Swiftbet</Toggle>
             </div>

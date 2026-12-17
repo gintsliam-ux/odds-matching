@@ -11,6 +11,7 @@ import { fetchArbBooks, fetchArbs, type ArbRow, type ArbTracker } from '../lib/d
 import { brandById } from '../lib/markets';
 import { marketIdLabel } from '../lib/marketLabel';
 import { eventSlug } from '../lib/routing';
+import { sportName } from '../lib/sportName';
 
 /**
  * Where one of our own books is the top price.
@@ -143,7 +144,7 @@ function Row({ r }: { r: ArbRow }) {
         >
           {r.event}
         </Link>
-        <span className="block truncate text-[11px] text-slate-600">{[r.sport, r.league].filter(Boolean).join(' · ')}</span>
+        <span className="block truncate text-[11px] text-slate-600">{[sportName(r.sport), r.league].filter(Boolean).join(' · ')}</span>
       </td>
       <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">
         {r.kind === 'prop' ? propLabel(r.market ?? '') : marketIdLabel(r.marketId)}
@@ -211,16 +212,8 @@ export function ArbTrackerPage() {
      * replaces them when it lands. `partial` says which is on screen.
      */
     let whole = false;
-    if (hours > QUICK_HOURS) {
-      setPartial(true);
-      fetchArbs(QUICK_HOURS)
-        .then((d) => {
-          if (cancelled || whole) return;
-          setData(d);
-          setState('ready');
-        })
-        .catch(() => {});
-    } else setPartial(false);
+    const quick = hours > QUICK_HOURS;
+    setPartial(quick);
     const load = () =>
       fetchArbs(hours)
         .then((d) => {
@@ -235,11 +228,30 @@ export function ArbTrackerPage() {
           setError(e instanceof Error ? e.message : 'could not load');
           setState('error');
         });
-    load();
-    const id = setInterval(load, 60_000);
+    /*
+     * One after the other, not side by side. Asked for together, the two
+     * answers were worked out at once on the same server and arrived together:
+     * measured on the live page, the first rows took 32 seconds, exactly as
+     * long as the whole window. The quick one alone is a fraction of that.
+     */
+    const first = quick
+      ? fetchArbs(QUICK_HOURS)
+          .then((d) => {
+            if (cancelled || whole) return;
+            setData(d);
+            setState('ready');
+          })
+          .catch(() => {})
+      : Promise.resolve();
+    let id: ReturnType<typeof setInterval> | undefined;
+    first.then(() => {
+      if (cancelled) return;
+      load();
+      id = setInterval(load, 60_000);
+    });
     return () => {
       cancelled = true;
-      clearInterval(id);
+      if (id) clearInterval(id);
     };
   }, [hours]);
 
@@ -335,7 +347,7 @@ export function ArbTrackerPage() {
           <span className="mx-1 h-4 w-px bg-surface-border" />
           <Dropdown value={sport} onChange={setSport} label="Sport" active={sport !== 'all'}>
             <option value="all">All sports</option>
-            {sports.map((s) => <option key={s} value={s}>{s}</option>)}
+            {sports.map((s) => <option key={s} value={s}>{sportName(s)}</option>)}
           </Dropdown>
           <span className="ml-auto text-xs text-slate-600">
             {Math.min(shown, visible.length)} of {visible.length} shown
