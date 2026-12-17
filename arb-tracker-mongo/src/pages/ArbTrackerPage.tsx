@@ -109,17 +109,15 @@ function BooksLine({ r }: { r: ArbRow }) {
         ) : books.length === 0 ? (
           <span className="text-xs text-slate-600">No other book has a price on this right now.</span>
         ) : (
-          <span className="flex flex-wrap items-center gap-1.5">
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             {books.map((b) => {
               const ours = b.book === 'swiftbet' || b.book === 'mybet';
               return (
                 <span
                   key={b.book}
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 ${
-                    b.book === r.brand ? 'border-sky-500/40 bg-sky-500/10' : 'border-surface-border bg-surface'
-                  }`}
+                  className={`inline-flex items-center gap-1 rounded px-1 py-0.5 ${b.book === r.brand ? 'bg-sky-500/10' : ''}`}
                 >
-                  <Book id={b.book} size={13} />
+                  <Book id={b.book} size={12} />
                   <span className={`text-xs tabular-nums ${ours ? 'font-semibold text-sky-200' : 'text-slate-300'}`}>{px(b.price)}</span>
                 </span>
               );

@@ -1330,7 +1330,7 @@ export default function TickerPage() {
                     <tr className={`border-b border-surface-border/40 ${tint}`}>
                       <td colSpan={4} />
                       <td colSpan={6} className="px-2 pb-2 pt-0">
-                        <span className="flex flex-wrap items-center gap-1">
+                        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                           {bookLine.map(([id, p]) => {
                             const info = brandById(id);
                             const isBest = p === best && !NOT_BEST.has(id);
@@ -1338,11 +1338,9 @@ export default function TickerPage() {
                               <span
                                 key={id}
                                 title={info?.name ?? id}
-                                className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 ${
-                                  isBest ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-surface-border bg-surface'
-                                }`}
+                                className={`inline-flex items-center gap-1 rounded px-1 py-0.5 ${isBest ? 'bg-emerald-500/10' : ''}`}
                               >
-                                {info ? <BookmakerLogo brand={info} size={13} /> : <span className="text-[11px] text-slate-400">{id}</span>}
+                                {info ? <BookmakerLogo brand={info} size={12} /> : <span className="text-[11px] text-slate-400">{id}</span>}
                                 <span className={`text-xs tabular-nums ${isBest ? 'text-emerald-300' : 'text-slate-300'}`}>{fmt(p as number)}</span>
                               </span>
                             );
