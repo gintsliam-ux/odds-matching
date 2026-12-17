@@ -684,6 +684,68 @@ async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()
 
   const out = [];
   for (const d of docs) {
+    /*
+     * The winning margins, onto the rows the other books' margins are on.
+     *
+     * Mybet sells several, under three type codes and one with none: the
+     * two-band "Winning Margin" (the main margin, 1-10 / 11+), the "Alternate
+     * Winning Margin" in six-point bands, and the football codes' "Margin 6 /
+     * 13 Point Bands". Each outcome is written the way the grid's rows are —
+     * "<team> 1-6", "<team> 31+" — with the fixture's own team name, so one
+     * outcome is one row and the grid sorts the bands into their ladders.
+     *
+     * The two-band market sometimes names no number at all ("by less than
+     * margin" / "by margin or more"). In basketball that is 1-10 / 11+: the
+     * same market elsewhere says so, and the prices sit beside the other
+     * books' 1-10 / 11+. In any other sport the margin is not known and the
+     * market is left out rather than guessed.
+     */
+    if (/^(alternate-)?winning-margin(-bands)?$/.test(d.market_type_code ?? '') || (!d.market_type_code && /^margin \d+ point bands$/i.test(d.name ?? ''))) {
+      const prefix = periodPrefix(d.segment);
+      if (prefix !== '' && prefix !== '1h_' && prefix !== '1q_') continue;
+      const two = d.market_type_code === 'winning-margin';
+      if (two && prefix !== '') continue;
+      const slug = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      for (const sel of d.selections ?? []) {
+        const fixed = sel?.products?.FixedWin ?? {};
+        const price = num(fixed.price);
+        if (price == null) continue;
+        const name = String(sel?.name ?? '');
+        const common = {
+          book: MYBET_BOOK,
+          marketId: two ? 'winning_margin_5way' : `${prefix}winning_margin`,
+          line: null,
+          price,
+          open: num(fixed.opening_price),
+          at: d.updated_at ?? null,
+          status: mybetStateOf(d, sel),
+          flucs: moves.get(`${d.marketKey}|${sel.key}`) ?? [],
+        };
+        if (/_(DRAW|TIE)$/.test(String(sel?.role ?? '')) || /^(scores level|tie\b|draw\b)/i.test(name)) {
+          out.push(row({ ...common, selection: 'Draw', normalized: 'draw', outcomeNo: 3 }));
+          continue;
+        }
+        const range = name.match(/(\d+)\s*-\s*(\d+)/);
+        const open = name.match(/(\d+)\s*(?:\+|(?:pts?|points?)?\s*or more)/i);
+        const single = name.match(/\bby (\d+) points?$/i);
+        let band = range ? `${range[1]}-${range[2]}` : open ? `${open[1]}+` : single ? single[1] : null;
+        if (!band && two && sportKey(sport) === 'basketball') {
+          band = /less than margin/i.test(name) ? '1-10' : /margin or more/i.test(name) ? '11+' : null;
+        }
+        if (!band) continue;
+        const teamText = name.replace(/\s+(by\b.*|\d.*)$/i, '');
+        const side = sideOfName(teamText, home, away) ?? outcomeOfRole(sel.role, sel, home, away);
+        if (side !== 1 && side !== 2) continue;
+        const team = side === 1 ? home : away;
+        out.push(row({
+          ...common,
+          selection: `${team} ${band}`,
+          normalized: slug(`${team} ${band.replace('+', ' plus')}`),
+          outcomeNo: null,
+        }));
+      }
+      continue;
+    }
     let base = MYBET_MARKET[d.market_type_code];
     if (!base) continue;
     /*
