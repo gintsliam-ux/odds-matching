@@ -364,12 +364,25 @@ export async function lateBets({ afterMins = 1, hours = 24 } = {}) {
       .catch(() => []),
   ]);
 
-  const starts = await startsByEvent([...new Set(multi.map((m) => String(m.event_identifier)).filter(Boolean))]);
+  /*
+   * Swiftbet's bets are looked up too, where they map. Its own `event_time`
+   * is the ADVERTISED start, and a tennis or darts match goes on when the
+   * court is free: nine minutes past the advertised time is often before the
+   * first point. So where the fixture is known and has a real start, that is
+   * what the bet is measured against, and the row gets a link to the game.
+   * Unmapped, it falls back to the advertised time as before.
+   */
+  const starts = await startsByEvent([...new Set([
+    ...multi.map((m) => String(m.event_identifier)),
+    ...swift.flatMap((b) => (b.derived?.legs_event_ids ?? []).map(String)),
+  ].filter(Boolean))]);
   const out = [];
   let checked = 0;
 
   for (const b of swift) {
-    const start = swiftStart(b);
+    const f = (b.derived?.legs_event_ids ?? []).map((id) => starts.get(String(id))).find(Boolean) ?? null;
+    const real = f?.actual_start ? new Date(f.actual_start).getTime() : NaN;
+    const start = Number.isFinite(real) ? real : swiftStart(b);
     const placed = betInstant(b.bet_time)?.getTime() ?? null;
     if (start == null || placed == null) continue;
     checked++;
@@ -379,7 +392,7 @@ export async function lateBets({ afterMins = 1, hours = 24 } = {}) {
       source: 'swiftbet',
       betId: b.bet_id != null ? String(b.bet_id) : null,
       userId: b.user_id != null ? String(b.user_id) : null,
-      fixtureId: null,
+      fixtureId: f?.fixture_id ?? null,
       event: legName(b),
       sport: legSport(b),
       market: legMarket(b),
@@ -390,7 +403,7 @@ export async function lateBets({ afterMins = 1, hours = 24 } = {}) {
       stake: num(b.bet_amount),
       price: num(b.odd),
       settled: !/^unresulted$/i.test(String(b.bet_status ?? '')),
-      stillLive: null,
+      stillLive: f ? Boolean(f.is_live || f.status === 'live') : null,
     });
   }
 

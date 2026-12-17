@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RowsSkeleton } from '../components/Skeleton';
-import { useNumParam } from '../lib/urlState';
+import { useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { fetchLateBets, type LateBets } from '../lib/db';
+import { BookmakerLogo } from '../components/BookmakerLogo';
+import { brandById } from '../lib/markets';
 import { eventSlug } from '../lib/routing';
 
 /**
@@ -12,18 +14,28 @@ import { eventSlug } from '../lib/routing';
  *
  * These books do not offer online in-play betting, so a bet accepted twenty
  * minutes after kick-off is a market that should have been suspended and was
- * not. The start is Optic's — `actual_start` where it has one, which is the real
- * jump rather than the not-before slot the schedule carries.
+ * not. The start is the real one where the fixture has it, not the advertised
+ * time: a tennis match goes on when the court is free.
  *
  * Sorted by how late, because that is the severity: a minute is two clocks
- * disagreeing, three hours is a market left open.
+ * disagreeing, three hours is a market left open. Laid out as the arb tracker,
+ * the movers and the settlement page are.
  */
 
 const AFTER = [1, 5, 15, 60];
-const HOURS = [6, 24, 48];
+const HOURS = [6, 24, 48, 72];
+const BRANDS = [
+  { key: 'all', label: 'All' },
+  { key: 'swiftbet', label: 'Swiftbet' },
+  { key: 'mybet', label: 'Mybet' },
+  { key: 'multis', label: 'Multis' },
+];
 const CHIP = 'rounded-md px-2.5 py-1 text-xs font-medium transition';
+const chip = (on: boolean, tone: 'rose' | 'sky' | 'plain' = 'plain') =>
+  `${CHIP} ${on ? (tone === 'rose' ? 'bg-rose-500/15 text-rose-300' : tone === 'sky' ? 'bg-sky-500/15 text-sky-300' : 'bg-white/10 text-slate-100') : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'}`;
+const TH = 'sticky top-0 z-10 bg-surface px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-500';
 
-const money = (n: number | null) => (n == null ? '—' : `$${Math.round(n).toLocaleString()}`);
+const money = (n: number | null) => (n == null ? '–' : `$${Math.round(n).toLocaleString()}`);
 
 function late(mins: number): string {
   if (mins < 60) return `+${mins}m`;
@@ -35,16 +47,26 @@ function late(mins: number): string {
 const tone = (mins: number) =>
   mins >= 60 ? 'text-rose-300' : mins >= 15 ? 'text-amber-300' : 'text-slate-300';
 
+const when = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
+
+function Book({ id, size = 14 }: { id: string; size?: number }) {
+  const brand = brandById(id);
+  if (!brand) return <span className="text-[11px] capitalize text-slate-400">{id}</span>;
+  return <BookmakerLogo brand={brand} size={size} />;
+}
+
 export default function LateBetsPage() {
   const [data, setData] = useState<LateBets | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [after, setAfter] = useNumParam('after', 1);
   const [hours, setHours] = useNumParam('hours', 24);
+  const [brand, setBrand] = useParam('brand', 'all');
 
+  // Refreshed each minute; `loading` only while there is nothing to show.
   useEffect(() => {
     let cancelled = false;
-    setState('loading');
     const load = () =>
       fetchLateBets({ after, hours })
         .then((d) => {
@@ -65,7 +87,14 @@ export default function LateBetsPage() {
     };
   }, [after, hours]);
 
+  const visible = useMemo(
+    () => (data?.bets ?? []).filter((b) => brand === 'all' || b.source === brand),
+    [data, brand],
+  );
+  const count = (b: string) => (data?.bets ?? []).filter((x) => b === 'all' || x.source === b).length;
   const c = data?.counts;
+  const stake = visible.reduce((n, b) => n + (b.stake ?? 0), 0);
+  const inPlay = visible.filter((b) => b.stillLive).length;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface text-slate-200">
@@ -76,31 +105,26 @@ export default function LateBetsPage() {
               <AlertTriangle size={16} className="text-rose-400" />
               Late Bets
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Bets accepted after Optic had the game under way
-            </p>
+            <p className="mt-0.5 text-xs text-slate-500">Bets accepted after the game was under way</p>
           </div>
 
           {c && (
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
               <span>
-                <b className="text-rose-300 tabular-nums">{c.late}</b> late
+                <b className="tabular-nums text-rose-300">{visible.length}</b> late
               </span>
-              <span title="Bets whose event start could be established at all. The rest carry no start time and cannot be judged either way.">
-                of <b className="text-slate-400 tabular-nums">{c.comparable}</b> checked
-              </span>
-              <span>
-                <b className="text-slate-300 tabular-nums">{c.events}</b> events
+              <span title="Bets, across all brands, whose event start could be established at all. The rest carry no start time and cannot be judged either way.">
+                of <b className="tabular-nums text-slate-400">{c.comparable}</b> checked
               </span>
               <span>
-                <b className="text-amber-300 tabular-nums">{money(c.stake)}</b> staked
+                <b className="tabular-nums text-slate-300">{money(stake)}</b> staked
               </span>
-              {c.stillLive > 0 && (
+              {inPlay > 0 && (
                 <span
                   className="rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-300"
-                  title="Optic still has these games in play, so the market may be open right now."
+                  title="These games are still in play, so the market may be open right now."
                 >
-                  {c.stillLive} still in play
+                  {inPlay} still in play
                 </span>
               )}
             </div>
@@ -111,109 +135,122 @@ export default function LateBetsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-surface-border/60 px-4 py-2">
+          {BRANDS.map((b) => (
+            <button key={b.key} type="button" onClick={() => setBrand(b.key)} className={chip(brand === b.key, 'sky')}>
+              {b.label}
+              {data && <span className="ml-1.5 tabular-nums opacity-60">{count(b.key)}</span>}
+            </button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-surface-border" />
           <span className="text-xs text-slate-600">later than</span>
           {AFTER.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setAfter(m)}
-              className={`${CHIP} ${
-                after === m
-                  ? 'bg-rose-500/15 text-rose-300'
-                  : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-              }`}
-            >
+            <button key={m} type="button" onClick={() => setAfter(m)} className={chip(after === m, 'rose')}>
               {m}m
             </button>
           ))}
           <span className="mx-1 h-4 w-px bg-surface-border" />
-          <span className="text-xs text-slate-600">last</span>
+          <span className="text-xs text-slate-600">placed in the last</span>
           {HOURS.map((h) => (
-            <button
-              key={h}
-              type="button"
-              onClick={() => setHours(h)}
-              className={`${CHIP} ${
-                hours === h
-                  ? 'bg-white/10 text-slate-100'
-                  : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-              }`}
-            >
+            <button key={h} type="button" onClick={() => setHours(h)} className={chip(hours === h)}>
               {h}h
             </button>
           ))}
-          {state === 'loading' && <Loader2 size={13} className="ml-2 animate-spin text-slate-600" />}
+          <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
         </div>
       </header>
 
       {state === 'loading' && !data && <RowsSkeleton rows={12} lead="w-20" />}
 
-      {state === 'error' && (
+      {state === 'error' && !data && (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">
           {error ?? 'Could not load late bets.'}
         </div>
       )}
 
-      {state !== 'error' && data && data.bets.length === 0 && (
+      {data && visible.length === 0 && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
           <CheckCircle2 size={22} className="text-emerald-400" />
           <p className="text-sm text-slate-300">Nothing taken late.</p>
           <p className="max-w-md text-xs text-slate-600">
             {c?.comparable
-              ? `${c.comparable} bets had a start time to check against, and none was struck more than ${after}m after it.`
+              ? `${c.comparable} bets had a start time to check against, and none ${brand === 'all' ? '' : 'on this brand '}was struck more than ${after}m after it.`
               : 'No bets in the window carried a start time to check against.'}
           </p>
         </div>
       )}
 
-      {state !== 'error' && data && data.bets.length > 0 && (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {data.bets.map((b) => (
-            <div
-              key={`${b.source}:${b.betId}`}
-              className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-surface-border px-3 py-2 ${
-                b.stillLive ? 'bg-rose-500/[0.05]' : ''
-              }`}
-            >
-              <span className={`w-20 shrink-0 text-sm font-semibold tabular-nums ${tone(b.afterMins)}`}>
-                {late(b.afterMins)}
-              </span>
-              <span className="w-16 shrink-0 text-xs text-slate-500">{b.source}</span>
-              <span className="w-20 shrink-0 text-sm font-semibold tabular-nums text-slate-100">
-                {money(b.stake)}
-              </span>
-              <span className="w-12 shrink-0 text-xs tabular-nums text-slate-400">{b.price ?? '—'}</span>
-
-              {b.fixtureId ? (
-                <Link
-                  to={`/event/${eventSlug(b.event ?? '')}/${encodeURIComponent(b.fixtureId)}`}
-                  className="min-w-0 truncate text-sm text-slate-200 hover:text-emerald-300"
+      {data && visible.length > 0 && (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-surface-border">
+                <th className={TH}>Late by</th>
+                <th className={TH}>Event</th>
+                <th className={TH}>Market</th>
+                <th className={TH}>Selection</th>
+                <th className={TH}>Book</th>
+                <th className={`${TH} text-right`}>Stake</th>
+                <th className={`${TH} text-right`}>Price</th>
+                <th className={TH}>Placed</th>
+                <th className={TH}>Status</th>
+                <th className={`${TH} text-right`}>Bet · user</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((b) => (
+                <tr
+                  key={`${b.source}:${b.betId}`}
+                  className={`border-b border-surface-border/50 hover:bg-white/[0.03] ${b.stillLive ? 'bg-rose-500/[0.05]' : ''}`}
                 >
-                  {b.event ?? '(unnamed)'}
-                </Link>
-              ) : (
-                <span className="min-w-0 truncate text-sm text-slate-200">{b.event ?? '(unnamed)'}</span>
-              )}
-
-              <span className="min-w-0 truncate text-xs text-slate-500">
-                {b.sport}
-                {b.market ? ` · ${b.market}` : ''}
-                {b.outcome ? ` · ${b.outcome}` : ''}
-              </span>
-
-              <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-slate-600">
-                {b.stillLive && (
-                  <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-300">
-                    in play now
-                  </span>
-                )}
-                {!b.settled && (
-                  <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-300/80">unsettled</span>
-                )}
-                bet {b.betId} · user {b.userId}
-              </span>
-            </div>
-          ))}
+                  <td className={`whitespace-nowrap px-3 py-1.5 text-sm font-semibold tabular-nums ${tone(b.afterMins)}`}>
+                    {late(b.afterMins)}
+                  </td>
+                  <td className="max-w-[18rem] px-3 py-1.5">
+                    {b.fixtureId ? (
+                      <Link
+                        to={`/event/${eventSlug(b.event ?? '')}/${encodeURIComponent(b.fixtureId)}`}
+                        className="block truncate text-sm text-slate-200 hover:text-white"
+                        title={b.event ?? ''}
+                      >
+                        {b.event ?? '(unnamed)'}
+                      </Link>
+                    ) : (
+                      <span className="block truncate text-sm text-slate-200" title={b.event ?? ''}>{b.event ?? '(unnamed)'}</span>
+                    )}
+                    <span className="block truncate text-[11px] capitalize text-slate-600">{b.sport}</span>
+                  </td>
+                  <td className="max-w-[12rem] truncate px-3 py-1.5 text-xs text-slate-400" title={b.market ?? ''}>{b.market ?? '–'}</td>
+                  <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={b.outcome ?? ''}>{b.outcome ?? '–'}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5"><Book id={b.source} /></td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums text-slate-100">{money(b.stake)}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm tabular-nums text-slate-300">{b.price != null ? b.price.toFixed(2) : '–'}</td>
+                  <td
+                    className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500"
+                    title={`Game started ${when(b.startedAt)}`}
+                  >
+                    {when(b.placedAt)}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-1.5">
+                    <span className="flex items-center gap-1.5">
+                      {b.stillLive && (
+                        <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-rose-300">In play</span>
+                      )}
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${
+                          b.settled ? 'bg-white/5 text-slate-400' : 'bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {b.settled ? 'Settled' : 'Open'}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-600">
+                    {b.betId} · {b.userId}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
