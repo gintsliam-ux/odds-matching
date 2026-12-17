@@ -70,6 +70,10 @@ async function startsByEvent(eventIds) {
     .project({
       _id: 0, fixture_id: 1, sport: 1, tournament: 1, home_team: 1, away_team: 1,
       event_name: 1, scheduled_start: 1, actual_start: 1, status: 1, is_live: 1,
+      // When the game ended, as near as anything records it — see consider().
+      // Neither was asked for, so `updated_at` was always undefined there and
+      // the settlement page could never list a single game.
+      updated_at: 1, score_updated_at: 1,
     })
     .toArray();
   const byFixture = new Map(fixtures.map((f) => [f.fixture_id, f]));
@@ -208,22 +212,28 @@ export async function delayedSettlements({ minMins = 30 } = {}) {
   const consider = (fixture, bet) => {
     if (!fixture) { unjudgeable++; return; }
     /*
-     * Finished, and finished a while ago. Both conditions matter.
+     * Every game that has STARTED and still has a bet open, in two states.
      *
-     * Measuring 30 minutes from the START instead flagged a football match
-     * forty-one minutes in as a settlement problem, which is simply a game in
-     * progress: it listed Melbourne Victory v FC Seoul with nine unsettled bets
-     * at half time. Optic's `completed` is the only honest "it is over".
+     * `finished` is Optic's `completed`, the only honest "it is over", and
+     * those are the ones missing a settlement: how long they have waited is
+     * counted from the end of the game, not the start (measured from the
+     * start, a football match forty-one minutes in read as overdue). The end
+     * is the last score update, or failing that the fixture's last write —
+     * across a day of completed games both sit where the final whistle would
+     * be (soccer 113 minutes after kick-off, basketball 118, tennis 77).
      *
-     * `updated_at` stands in for "when it finished", because nothing records
-     * that. It holds up: on completed-but-unsettled fixtures the last write sat
-     * 79 to 149 minutes back while kick-off was three to four hours back, so it
-     * tracks the end of the game rather than the start. It is a proxy, and if
-     * Optic ever starts touching finished rows again this becomes too quiet.
+     * `live` is everything else that has started: in play, or over and not
+     * yet called. Nothing is wrong with those; they are shown so the desk
+     * sees what is about to need resulting. A cancelled or superseded fixture
+     * is neither.
      */
-    if (fixture.status !== 'completed') return;
-    const doneAt = new Date(fixture.updated_at ?? NaN).getTime();
-    if (!Number.isFinite(doneAt) || now - doneAt < grace) return;
+    const startedAt = startOf(fixture);
+    if (startedAt == null || startedAt > now) return;
+    if (fixture.status === 'cancelled' || fixture.status === 'superseded') return;
+    const finished = fixture.status === 'completed';
+    let doneAt = finished ? new Date(fixture.score_updated_at ?? fixture.updated_at ?? NaN).getTime() : NaN;
+    // A stamp from before the game is not its end (seen on MMA): count from the start.
+    if (finished && !(doneAt >= startedAt)) doneAt = startedAt;
 
     const key = fixture.fixture_id;
     const g = groups.get(key) ?? {
@@ -232,8 +242,9 @@ export async function delayedSettlements({ minMins = 30 } = {}) {
       name: nameOf(fixture),
       sport: fixture.sport ?? null,
       tournament: fixture.tournament ?? null,
-      startedAt: iso(fixture.actual_start ?? fixture.scheduled_start),
-      finishedAt: iso(fixture.updated_at),
+      state: finished ? 'finished' : 'live',
+      startedAt: iso(startedAt),
+      finishedAt: finished ? iso(doneAt) : null,
       bets: [],
       stake: 0,
     };
@@ -274,11 +285,13 @@ export async function delayedSettlements({ minMins = 30 } = {}) {
   const events = [...groups.values()]
     .map((g) => ({
       ...g,
-      waitingMins: Math.round((now - new Date(g.finishedAt).getTime()) / 60_000),
+      // Since the end where it is over, since the start where it is not.
+      waitingMins: Math.round((now - new Date(g.finishedAt ?? g.startedAt).getTime()) / 60_000),
       bets: g.bets.sort((a, b) => (b.stake ?? 0) - (a.stake ?? 0)),
     }))
-    // Longest wait first: the one most overdue is the one to chase.
-    .sort((a, b) => b.waitingMins - a.waitingMins)
+    // The finished ones first, longest wait leading: the most overdue is the
+    // one to chase. Then the games still going, most recently started last.
+    .sort((a, b) => (a.state === b.state ? b.waitingMins - a.waitingMins : a.state === 'finished' ? -1 : 1))
     .slice(0, LIMIT);
 
   return {

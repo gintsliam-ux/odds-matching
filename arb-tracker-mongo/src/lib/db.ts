@@ -1141,9 +1141,11 @@ export interface SettlementEvent {
   name: string | null;
   sport: string | null;
   tournament: string | null;
+  /** `finished`: the game is over and the bets are not resulted. `live`: it has started and is not over. */
+  state: 'finished' | 'live';
   startedAt: string | null;
   finishedAt: string | null;
-  /** Minutes since Optic called the game finished. */
+  /** Minutes since the game finished, or since it started while it is still going. */
   waitingMins: number;
   stake: number;
   bets: OpenBet[];
@@ -1188,8 +1190,7 @@ export interface LateBets {
   bets: LateBet[];
 }
 
-export const fetchSettlement = (mins: number): Promise<Settlement> =>
-  apiGet<Settlement>(`/api/settlement?mins=${mins}`);
+export const fetchSettlement = (): Promise<Settlement> => apiGet<Settlement>('/api/settlement');
 
 export const fetchLateBets = ({ after, hours }: { after: number; hours: number }): Promise<LateBets> =>
   apiGet<LateBets>(`/api/late-bets?after=${after}&hours=${hours}`);
