@@ -2059,15 +2059,51 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         // prices and its bets read as "no close". Counted now, apart from the
         // fixtures that answered with nothing, so a thin settled view can say
         // which of the two it is.
-        const got = await apiOddsForFixture(fixtureId, sport, { currentOnly: !closing, opens: false })
+        /*
+         * For the settled view: the slim rows, not cached, and only the
+         * markets a bet on this fixture is in.
+         *
+         * Slim carries the close (it drops the price history, nothing else),
+         * so the full form was never needed here. And a fixture is sixty
+         * markets where its bets are in two or three: kept whole, twelve
+         * hundred fixtures are a million rows and the function runs out of
+         * memory, which is what happened the first time every fixture was
+         * actually asked for. A market is kept whole, every outcome and line,
+         * because the fair is worked out over all of it.
+         */
+        const got = await apiOddsForFixture(fixtureId, sport, { currentOnly: true, uncached: closing })
           .catch(() => { failed += 1; return null; });
         if (got && !got.length) empty += 1;
-        for (const r of got ?? []) out.push(r);
+        if (!closing) { for (const r of got ?? []) out.push(r); continue; }
+        const ids = new Set();
+        const names = new Set();
+        let everything = false;
+        for (const b of wanted.get(fixtureId) ?? []) {
+          const w = want.get(b);
+          if (!w) continue;
+          if (w.kind === 'live') everything = true;
+          for (const id of w.marketIds ?? []) ids.add(id);
+          const tt = teamTotalMarket(w);
+          if (tt) names.add(tt);
+          if (w.market) names.add(w.market);
+        }
+        for (const r of got ?? []) {
+          if (!everything && !ids.has(r.market_id) && !names.has(r.market_name)) continue;
+          out.push({
+            fixture_id: r.fixture_id, market_id: r.market_id, market_name: r.market_name,
+            selection: r.selection, normalized_selection: r.normalized_selection, line: r.line,
+            pair_key: r.pair_key, outcome_no: r.outcome_no, sportsbook: r.sportsbook,
+            is_lay: r.is_lay, status: r.status, current_price: r.current_price,
+            close_price: r.close_price, closed_at: r.closed_at,
+          });
+        }
       }
       return out;
     };
     const extra = await timed(timings, 'oddsPerFixture', () =>
-      Promise.all(Array.from({ length: Math.min(FETCH_LANES, queue.length) }, lane)),
+      // Fewer at once for the settled walk: each answer is a megabyte or two
+      // of JSON being parsed, so not all sixteen lanes at once.
+      Promise.all(Array.from({ length: Math.min(closing ? 10 : FETCH_LANES, queue.length) }, lane)),
     );
     if (timings) {
       timings.fullFixtures = needFull.length - dropped;

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, BookOpen, CalendarDays, Check, ChevronDown, Clock, Hourglass, LayoutGrid, Link2, Minus, Radio,
+  AlertTriangle, BookOpen, Check, ChevronDown, Clock, Hourglass, LayoutGrid, Link2, Minus, Radio,
   Scale, TrendingDown, Trophy, Users as UsersIcon,
 } from 'lucide-react';
 import { SignOut } from '../components/SignOut';
@@ -65,24 +65,15 @@ interface Page {
 
 const PAGES: Page[] = [
   {
-    title: 'Board',
+    // One entry: the event page is the board's right-hand side, not a page
+    // you go to. The rail picks the fixture and the rest of the screen is it.
+    title: 'Events',
     icon: LayoutGrid,
     path: '/',
     gate: 'all',
-    summary: 'The landing page: every fixture, with the head-to-head price at each book.',
+    summary: 'The landing page: every fixture in the left rail, and the one you pick on the right with every market, the bets on it and the box score.',
     points: [
-      'Fixtures are grouped by sport and league in the left rail. Pick one, or use the search box to find a team or competition.',
-      'Games in play show the score and the clock, and update on their own.',
-      'Click a fixture to open its event page on the right.',
-    ],
-    roleNote: 'Trading and support see the same board as an admin.',
-  },
-  {
-    title: 'Event page',
-    icon: CalendarDays,
-    gate: 'all',
-    summary: 'One fixture: every market, the bets on it, and the box score. Opened by clicking a fixture on the board.',
-    points: [
+      'The rail groups fixtures by sport and league. Pick one, or use the search box to find a team or competition. Games in play show the score and the clock, and update on their own.',
       'Markets: each selection across the books, best price highlighted. Narrow by Moneyline, Handicap, Totals, Margin or Players, by period (1st Half, 1st Qtr and so on) or Specials, and switch between Pre-match and In-play.',
       'A Line or Total opens on the main line and five either side; "Show all lines" on the market lists every line the books price, and "Show less" folds it back.',
       'Winning Margin is the cut the books share (1-10 / 11+ in basketball). Each other cut a book sells is an Alt Winning Margin, named for the bracket it covers. A Tri Bet is one market per threshold.',
@@ -93,7 +84,7 @@ const PAGES: Page[] = [
       'Stats (NBA and NFL): the box score, and under Bets the player bets beside the stat they need. A green row has beaten its line; a grey row is a player who did not take the field, so the bet should be void.',
       'Details: which brand events and ids this fixture is joined to.',
     ],
-    roleNote: 'Trading and support get the current price only: no price history, so nothing shows on hover and there are no price-movement figures.',
+    roleNote: 'Trading and support see the same fixtures as an admin, with the current price only: no price history, so nothing shows on hover and there are no price-movement figures.',
   },
   {
     title: 'Ticker',

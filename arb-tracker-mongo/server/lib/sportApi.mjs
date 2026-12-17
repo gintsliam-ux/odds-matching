@@ -748,9 +748,20 @@ function impliedStatus(row, now, liveIds, sport) {
  * off the collection. `currentOnly` asks for the slim form (no history) for
  * callers that read the current price and nothing else, such as the ticker.
  */
-export async function apiOddsForFixture(fixtureId, _sport, { live = false, currentOnly = false } = {}) {
+export async function apiOddsForFixture(fixtureId, _sport, { live = false, currentOnly = false, uncached = false } = {}) {
   if (!fixtureId) return [];
   const view = live ? 'live' : 'pre';
+  /*
+   * `uncached` for a caller walking a thousand fixtures once (the settled
+   * view's closing prices). The cache below keeps every body it is handed and
+   * never lets one go, which is right for the handful of fixtures a page
+   * polls and ruinous for that walk: a fixture's rows are one to three
+   * megabytes, and holding twelve hundred of them ended the function.
+   */
+  if (uncached) {
+    const body = await call('fixture-odds', { id: fixtureId, view, ...(currentOnly ? { slim: '1' } : {}) });
+    return (body.data ?? []).map(canonicalRow);
+  }
   const body = await cachedDrain(
     `fx:${fixtureId}:${view}:${currentOnly ? 's' : 'h'}`,
     () => call('fixture-odds', { id: fixtureId, view, ...(currentOnly ? { slim: '1' } : {}) }),
