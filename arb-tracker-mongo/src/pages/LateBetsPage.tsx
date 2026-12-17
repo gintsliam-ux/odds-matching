@@ -5,8 +5,7 @@ import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { fetchLateBets, type LateBets } from '../lib/db';
-import { BookmakerLogo } from '../components/BookmakerLogo';
-import { brandById } from '../lib/markets';
+import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { eventSlug } from '../lib/routing';
 
 /**
@@ -50,10 +49,9 @@ const tone = (mins: number) =>
 const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
 
-function Book({ id, size = 14 }: { id: string; size?: number }) {
-  const brand = brandById(id);
-  if (!brand) return <span className="text-[11px] capitalize text-slate-400">{id}</span>;
-  return <BookmakerLogo brand={brand} size={size} />;
+/** The brand a bet is on, as the ticker and the pending page badge it. */
+function Brand({ id }: { id: string }) {
+  return <span className={brandBadge(id)}>{BRAND_LABEL[id] ?? id}</span>;
 }
 
 export default function LateBetsPage() {
@@ -221,7 +219,7 @@ export default function LateBetsPage() {
                   </td>
                   <td className="max-w-[12rem] truncate px-3 py-1.5 text-xs text-slate-400" title={b.market ?? ''}>{b.market ?? '–'}</td>
                   <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={b.outcome ?? ''}>{b.outcome ?? '–'}</td>
-                  <td className="whitespace-nowrap px-3 py-1.5"><Book id={b.source} /></td>
+                  <td className="whitespace-nowrap px-3 py-1.5"><Brand id={b.source} /></td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums text-slate-100">{money(b.stake)}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm tabular-nums text-slate-300">{b.price != null ? b.price.toFixed(2) : '–'}</td>
                   <td

@@ -3,6 +3,7 @@ import { BetsTableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { IS_MAIN_SPORT, MAIN_LEAGUES, MAIN_SPORTS, inLeague, type MainSport } from '../lib/leagues';
 import { SignOut } from '../components/SignOut';
+import { Dropdown } from '../components/Dropdown';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Gift, Loader2, Radio, X } from 'lucide-react';
 import { fetchTicker, subscribeTicker, type TickerBet } from '../lib/db';
@@ -395,7 +396,8 @@ function isProp(b: TickerBet): boolean {
   return PROP_RE.test(m);
 }
 
-const MENU = 'rounded-md border border-surface-border bg-surface-raised/40 px-2.5 py-1 text-xs text-slate-300 outline-none transition hover:border-slate-600';
+// The same box as the shared Dropdown, so the menus in the bar line up.
+const MENU = 'rounded-md border border-surface-border bg-surface px-3 py-1.5 text-xs text-slate-300 outline-none transition hover:border-slate-600';
 const MENU_ON = 'border-emerald-500/50 text-emerald-200';
 
 /** A labelled group of buttons that are one choice. */
@@ -973,17 +975,12 @@ export default function TickerPage() {
             </details>
             {/* Only under a chosen sport, and only the leagues with bets on them. */}
             {leagueChips.length > 0 && (
-              <select
-                value={league}
-                onChange={(e) => setLeague(e.target.value)}
-                aria-label="League"
-                className={`${MENU} ${league !== 'all' ? MENU_ON : ''}`}
-              >
+              <Dropdown value={league} onChange={setLeague} label="League" active={league !== 'all'}>
                 <option value="all">All leagues</option>
                 {leagueChips.map(({ league: l, n }) => (
                   <option key={l.label} value={l.label}>{l.label} ({n})</option>
                 ))}
-              </select>
+              </Dropdown>
             )}
             {/*
               * The users' risk tags: any number at once, a bet kept when its
@@ -1073,7 +1070,7 @@ export default function TickerPage() {
           <p className="px-5 py-8 text-sm text-slate-500">No single bets in the last few days.</p>
         ) : (
           <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 z-10 bg-surface-raised text-[11px] uppercase tracking-wide text-slate-500">
+            <thead className="sticky top-0 z-10 bg-surface text-[11px] uppercase tracking-wide text-slate-500">
               <tr>
                 {/*
                   Brand, User, Tag and Bet were one cell under the single

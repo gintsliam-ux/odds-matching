@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RowsSkeleton } from '../components/Skeleton';
 import { useFlagParam, useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
+import { Dropdown } from '../components/Dropdown';
 import { Link } from 'react-router-dom';
 import { ChevronDown, TrendingDown } from 'lucide-react';
 import { fetchMovers, type Mover, type Movers } from '../lib/db';
@@ -299,20 +300,10 @@ export function MoversPage() {
             Not followed only
           </button>
           <span className="mx-1 h-4 w-px bg-surface-border" />
-          <span className="relative inline-flex items-center">
-            <select
-              value={sport}
-              onChange={(e) => setSport(e.target.value)}
-              aria-label="Sport"
-              className="cursor-pointer appearance-none rounded-md border border-surface-border bg-surface py-1.5 pl-3 pr-8 text-xs text-slate-300 outline-none transition hover:border-slate-600 focus:border-emerald-500/60"
-            >
-              <option value="all" className="bg-surface-raised text-slate-100">All sports</option>
-              {sports.map((s) => (
-                <option key={s} value={s} className="bg-surface-raised text-slate-100">{s}</option>
-              ))}
-            </select>
-            <ChevronDown size={13} className="pointer-events-none absolute right-2.5 text-slate-500" />
-          </span>
+          <Dropdown value={sport} onChange={setSport} label="Sport" active={sport !== 'all'}>
+            <option value="all">All sports</option>
+            {sports.map((s) => <option key={s} value={s}>{s}</option>)}
+          </Dropdown>
           <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
         </div>
       </header>

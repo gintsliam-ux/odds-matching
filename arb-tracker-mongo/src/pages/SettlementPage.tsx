@@ -5,8 +5,7 @@ import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, Clock } from 'lucide-react';
 import { fetchSettlement, type Settlement, type SettlementEvent } from '../lib/db';
-import { BookmakerLogo } from '../components/BookmakerLogo';
-import { brandById } from '../lib/markets';
+import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { eventSlug } from '../lib/routing';
 
 /**
@@ -51,10 +50,9 @@ function waited(mins: number): string {
 const tone = (mins: number) =>
   mins >= 120 ? 'text-rose-300' : mins >= 60 ? 'text-amber-300' : 'text-slate-300';
 
-function Book({ id, size = 14 }: { id: string; size?: number }) {
-  const brand = brandById(id);
-  if (!brand) return <span className="text-[11px] capitalize text-slate-400">{id}</span>;
-  return <BookmakerLogo brand={brand} size={size} />;
+/** The brand a bet is on, as the ticker and the pending page badge it. */
+function Brand({ id }: { id: string }) {
+  return <span className={brandBadge(id)}>{BRAND_LABEL[id] ?? id}</span>;
 }
 
 export default function SettlementPage() {
@@ -254,7 +252,7 @@ export default function SettlementPage() {
                       </td>
                       <td className="whitespace-nowrap px-3 py-1.5">
                         <span className="flex items-center gap-1.5">
-                          {sources.map((s) => <Book key={s} id={s} />)}
+                          {sources.map((s) => <Brand key={s} id={s} />)}
                         </span>
                       </td>
                       <td
@@ -287,7 +285,7 @@ export default function SettlementPage() {
                         <td colSpan={5} className="px-3 pb-2.5 pt-1">
                           {e.bets.map((b) => (
                             <div key={`${b.source}:${b.betId}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-xs">
-                              <span className="flex w-16 shrink-0 items-center"><Book id={b.source} size={13} /></span>
+                              <span className="flex w-16 shrink-0 items-center"><Brand id={b.source} /></span>
                               <span className="w-20 shrink-0 font-semibold tabular-nums text-slate-200">{money(b.stake ?? 0)}</span>
                               <span className="w-14 shrink-0 tabular-nums text-slate-400">{b.price != null ? b.price.toFixed(2) : '–'}</span>
                               <span className="min-w-0 truncate text-slate-400">

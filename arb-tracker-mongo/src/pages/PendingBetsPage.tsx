@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Hourglass, Loader2, TrendingDown } from 'lucide-react';
 import { BetsTableSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
+import { Dropdown } from '../components/Dropdown';
 import { useParam } from '../lib/urlState';
 import { fetchPending, type Pending, type PendingBet } from '../lib/db';
 import { BookmakerLogo } from '../components/BookmakerLogo';
@@ -356,25 +357,18 @@ export default function PendingBetsPage() {
               onClick={() => setBrand(b)}
               className={`${CHIP} ${
                 brand === b
-                  ? 'bg-white/10 text-slate-100'
+                  ? 'bg-sky-500/15 text-sky-300'
                   : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
               }`}
             >
-              {b === 'all' ? 'All brands' : BRAND_LABEL[b] ?? b}
+              {b === 'all' ? 'All' : BRAND_LABEL[b] ?? b}
             </button>
           ))}
-          <select
-            value={sport}
-            onChange={(e) => setSport(e.target.value)}
-            className="rounded-md border border-surface-border bg-surface-raised px-2 py-1 text-xs text-slate-300 outline-none"
-          >
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          <Dropdown value={sport} onChange={setSport} label="Sport" active={sport !== 'all'}>
             <option value="all">All sports</option>
-            {sports.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            {sports.map((s) => <option key={s} value={s}>{s}</option>)}
+          </Dropdown>
           <span className="ml-auto text-xs text-slate-600">{shown.length} shown</span>
         </div>
       </header>
@@ -432,8 +426,8 @@ export default function PendingBetsPage() {
       {data && state !== 'error' && shown.length > 0 && (
         <div className="min-h-0 flex-1 overflow-auto">
           <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 z-10 bg-surface-raised text-[11px] uppercase tracking-wide text-slate-500">
-              <tr>
+            <thead className="sticky top-0 z-10 bg-surface text-[11px] uppercase tracking-wide text-slate-500">
+              <tr className="border-b border-surface-border">
                 <th className="w-[5rem] px-3 py-2 text-left font-medium">Brand</th>
                 {/* Both copyable: these are the two ids you quote when asking
                     about a bet, and reading a UUID off a screen is not a thing
