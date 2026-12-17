@@ -1185,6 +1185,28 @@ function marginBand(selection: string): { team: string; lo: number; hi: number; 
 }
 
 /**
+ * What a ladder is called: the bracket it runs over, and how it is cut.
+ *
+ * "1-25 Bracket" is a ladder from 1 to its open band at 25+ (TAB's 1-4, 5-8 …
+ * 21-24, 25+). Two ladders can run over the same bracket in different steps,
+ * so an even cut is named too ("bands of 4") and an uneven one by its first
+ * two bands. A ladder of single margins (soccer's 1, 2, 3, 4+) needs neither.
+ * Null where the bands do not start at 1: there is no bracket to name.
+ */
+function bracketName(bands: { lo: number; hi: number; label: string }[]): string | null {
+  if (!bands.length || bands[0].lo !== 1) return null;
+  const last = bands[bands.length - 1];
+  const end = last.hi === Infinity ? last.lo : last.hi;
+  const closed = bands.filter((b) => b.hi !== Infinity);
+  const widths = new Set(closed.map((b) => b.hi - b.lo + 1));
+  const cut =
+    widths.size === 1
+      ? ([...widths][0] > 1 ? ` (bands of ${[...widths][0]})` : '')
+      : ` (${bands.slice(0, 2).map((b) => b.label).join(', ')}, …)`;
+  return `1-${end} Bracket${cut}`;
+}
+
+/**
  * The separate ladders inside one winning-margin market.
  *
  * Books cut the margin differently and each cut is its own market: on one NBA
@@ -1205,7 +1227,7 @@ function marginBand(selection: string): { team: string; lo: number; hi: number; 
  * it has. Rows that parse as no band stay with the first ladder rather than
  * vanish.
  */
-function marginLadders(rows: OddsRow[]): { key: string; more: boolean; rows: OddsRow[] }[] {
+function marginLadders(rows: OddsRow[]): { key: string; name: string | null; more: boolean; rows: OddsRow[] }[] {
   type Band = NonNullable<ReturnType<typeof marginBand>>;
   const byBookSide = new Map<string, { row: OddsRow; band: Band }[]>();
   const loose: OddsRow[] = [];
@@ -1215,10 +1237,11 @@ function marginLadders(rows: OddsRow[]): { key: string; more: boolean; rows: Odd
     const k = `${r.sportsbook}\u0000${band.team}`;
     (byBookSide.get(k) ?? byBookSide.set(k, []).get(k)!).push({ row: r, band });
   }
-  const ladders = new Map<string, { first: number; len: number; rows: Set<OddsRow>; books: Set<string> }>();
+  const ladders = new Map<string, { first: number; len: number; bands: Band[]; rows: Set<OddsRow>; books: Set<string> }>();
   const put = (chain: { row: OddsRow; band: Band }[]) => {
     const key = chain.slice(0, 2).map((x) => x.band.label).join(', ');
-    const l = ladders.get(key) ?? { first: chain[0].band.hi, len: 0, rows: new Set<OddsRow>(), books: new Set<string>() };
+    const l = ladders.get(key) ?? { first: chain[0].band.hi, len: 0, bands: [], rows: new Set<OddsRow>(), books: new Set<string>() };
+    if (chain.length > l.len) l.bands = chain.map((x) => x.band);
     l.len = Math.max(l.len, chain.length);
     for (const x of chain) { l.rows.add(x.row); l.books.add(x.row.sportsbook); }
     ladders.set(key, l);
@@ -1264,6 +1287,7 @@ function marginLadders(rows: OddsRow[]): { key: string; more: boolean; rows: Odd
     .sort((a, b) => a[1].first - b[1].first || a[0].localeCompare(b[0], undefined, { numeric: true }))
     .map(([key, l]) => ({
       key,
+      name: bracketName(l.bands),
       more: l.len > 2,
       rows: [
         ...l.rows,
@@ -1325,17 +1349,35 @@ export function buildMarkets(
    * threshold as 5.5 lands with one that writes 5.
    */
   const jobs = defs.flatMap((def) => {
-    const all = rows.filter((r) => r.market_id === def.id);
+    let all = rows.filter((r) => r.market_id === def.id);
     if (isMarginMarket(def.id)) {
-      // One market per ladder — see marginLadders. A market with a single
-      // ladder keeps its plain name.
+      // Pinnacle writes the home side "Mumbai City FC By 1" where every other
+      // book (and Pinnacle's own away side) writes "Mumbai City FC 1". The
+      // same outcome, so it is read as the others write it; left alone it was
+      // a second set of home rows under the first.
+      all = all.map((r) =>
+        / By \d+\+?$/i.test(r.selection ?? '')
+          ? {
+              ...r,
+              selection: r.selection!.replace(/ By (\d+\+?)$/i, ' $1'),
+              normalized_selection: r.normalized_selection?.replace(/_by_(\d+(?:_plus)?)$/, '_$1') ?? r.normalized_selection,
+            }
+          : r,
+      );
+      // One market per ladder — see marginLadders — each named for its
+      // bracket. The plain Winning Margin is named that way even when it is
+      // the only ladder, so the market reads the same from game to game; the
+      // other margin markets (5-Way and so on) keep their own names alone.
       const ladders = marginLadders(all);
+      if (ladders.length === 1 && /Winning Margin$/.test(def.label) && ladders[0].name) {
+        return [{ def, marketRows: all, key: def.id, label: `${def.label} ${ladders[0].name}` }];
+      }
       if (ladders.length > 1) {
         return ladders.map((l) => ({
           def,
           marketRows: l.rows,
           key: `${def.id}:${l.key}`,
-          label: `${def.label} — ${l.key}${l.more ? ', …' : ''}`,
+          label: l.name ? `${def.label} ${l.name}` : `${def.label} — ${l.key}${l.more ? ', …' : ''}`,
         }));
       }
     }
