@@ -24,7 +24,7 @@ function useTabs() {
     { to: '/futures', label: 'Futures', icon: Trophy, show: deskOnly },
     { to: '/settlement', label: 'Settlement', icon: Clock, show: caps.bets && deskOnly },
     { to: '/late-bets', label: 'Late Bets', icon: AlertTriangle, show: caps.bets && deskOnly },
-    { to: '/pending', label: 'Bet Firmers', icon: Hourglass, show: caps.bets && user?.role === 'admin' },
+    { to: '/firmers', label: 'Bet Firmers', icon: Hourglass, show: caps.bets && user?.role === 'admin' },
   ].filter((t) => t.show);
 }
 

@@ -1,6 +1,6 @@
 import React, { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import App from './App';
 import EventView from './EventView';
 import ToolsLayout from './components/ToolTabs';
@@ -84,6 +84,12 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** /pending is /firmers now; the filters in a saved link go with it. */
+function OldPending() {
+  const { search } = useLocation();
+  return <Navigate to={`/firmers${search}`} replace />;
+}
+
 /** Managing users is admin-only on the server; do not route others into a 403. */
 function AdminOnly({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -160,7 +166,9 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/settlement" element={<DeskOnly><SettlementPage /></DeskOnly>} />
         <Route path="/late-bets" element={<DeskOnly><LateBetsPage /></DeskOnly>} />
         {/* Our own position, bet by bet — admin only, and gated on the server too. */}
-        <Route path="/pending" element={<AdminOnly><PendingBetsPage /></AdminOnly>} />
+        <Route path="/firmers" element={<AdminOnly><PendingBetsPage /></AdminOnly>} />
+        {/* The page's old address, so a saved link still lands on it. */}
+        <Route path="/pending" element={<OldPending />} />
         {/* Outrights: the books' futures beside mybet's. */}
         <Route path="/futures" element={<DeskOnly><FuturesPage /></DeskOnly>} />
         <Route path="/mapping" element={<DeskOnly><MappingPage /></DeskOnly>} />

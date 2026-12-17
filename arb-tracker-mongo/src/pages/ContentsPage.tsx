@@ -159,7 +159,7 @@ const PAGES: Page[] = [
   {
     title: 'Bet Firmers',
     icon: Hourglass,
-    path: '/pending',
+    path: '/firmers',
     gate: 'admin',
     bets: true,
     summary: 'Bets whose price has shortened since the customer took it: the open ones, and the settled ones with where they ended up.',
