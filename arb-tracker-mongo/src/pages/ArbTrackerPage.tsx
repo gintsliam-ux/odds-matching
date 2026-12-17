@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Loader2, Scale } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Loader2, Scale } from 'lucide-react';
 import { Bone, TableSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
 import { dateTime, startText } from '../lib/times';
@@ -182,6 +182,26 @@ function Row({ r }: { r: ArbRow }) {
   );
 }
 
+/** A column heading that orders the list; the arrow shows on the one in use. */
+function SortTh({ label, on, dir, right, onClick }: { label: string; on: boolean; dir: 'asc' | 'desc'; right?: boolean; onClick: () => void }) {
+  const Arrow = dir === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <th className={`${TH} ${right ? 'text-right' : ''}`} aria-sort={on ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        onClick={onClick}
+        title={`Sort by ${label.toLowerCase()}`}
+        className={`inline-flex items-center gap-1 uppercase tracking-wide transition hover:text-slate-200 ${on ? 'text-emerald-300' : ''}`}
+      >
+        {/* Before the label on a right-aligned column, so the label stays over its figures. */}
+        {right && <Arrow size={11} className={on ? '' : 'opacity-0'} />}
+        {label}
+        {!right && <Arrow size={11} className={on ? '' : 'opacity-0'} />}
+      </button>
+    </th>
+  );
+}
+
 const TH = 'sticky top-0 z-10 bg-surface px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-500';
 
 export function ArbTrackerPage() {
@@ -192,6 +212,12 @@ export function ArbTrackerPage() {
   const [minEdge, setMinEdge] = useNumParam('edge', 0);
   const [minBooks, setMinBooks] = useNumParam('books', 1);
   const [maxPrice, setMaxPrice] = useNumParam('max', 0);
+  // Which column orders the list: how far over (biggest first) unless chosen.
+  const [sort, setSort] = useParam('sort', 'edge-desc');
+  const [sortKey, sortDir] = sort.split('-') as ['edge' | 'start', 'asc' | 'desc'];
+  // A first click on a column takes its natural order (soonest, or biggest); a second flips it.
+  const sortBy = (key: 'edge' | 'start') =>
+    setSort(sortKey === key ? `${key}-${sortDir === 'asc' ? 'desc' : 'asc'}` : key === 'start' ? 'start-asc' : 'edge-desc');
 
   const [data, setData] = useState<ArbTracker | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -268,8 +294,13 @@ export function ArbTrackerPage() {
     let rows = scoped.filter((r) => r.edge >= minEdge && r.books >= minBooks);
     if (sport !== 'all') rows = rows.filter((r) => r.sport === sport);
     if (maxPrice > 0) rows = rows.filter((r) => r.price <= maxPrice);
-    return rows;
-  }, [scoped, sport, minEdge, maxPrice, minBooks]);
+    const flip = sortDir === 'asc' ? 1 : -1;
+    // Ties fall back to the other column, so games starting together list biggest first.
+    return [...rows].sort((a, b) =>
+      sortKey === 'start'
+        ? flip * a.startsAt.localeCompare(b.startsAt) || b.edge - a.edge
+        : flip * (a.edge - b.edge) || a.startsAt.localeCompare(b.startsAt));
+  }, [scoped, sport, minEdge, maxPrice, minBooks, sortKey, sortDir]);
 
   // The foot of the list: scrolled into view, it draws the next hundred.
   const foot = useRef<HTMLDivElement | null>(null);
@@ -285,7 +316,7 @@ export function ArbTrackerPage() {
   }, [visible.length, shown]);
 
   // A change of filter starts the list from the top again.
-  useEffect(() => { setShown(PAGE); }, [brand, kind, sport, hours, minEdge, maxPrice, minBooks]);
+  useEffect(() => { setShown(PAGE); }, [brand, kind, sport, hours, minEdge, maxPrice, minBooks, sort]);
 
   const count = (b: string) => (data?.rows ?? []).filter((r) => (b === 'all' || r.brand === b) && (kind === 'all' || r.kind === kind)).length;
 
@@ -380,13 +411,13 @@ export function ArbTrackerPage() {
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-surface-border">
-                  <th className={TH}>Starts</th>
+                  <SortTh label="Starts" on={sortKey === 'start'} dir={sortDir} onClick={() => sortBy('start')} />
                   <th className={TH}>Event</th>
                   <th className={TH}>Market</th>
                   <th className={TH}>Selection</th>
                   <th className={`${TH} text-right`}>Ours</th>
                   <th className={`${TH} text-right`}>Best other</th>
-                  <th className={`${TH} text-right`}>Over by</th>
+                  <SortTh label="Over by" right on={sortKey === 'edge'} dir={sortDir} onClick={() => sortBy('edge')} />
                   <th className={`${TH} text-right`}>Median</th>
                   <th className={`${TH} text-right`}>Books</th>
                 </tr>
