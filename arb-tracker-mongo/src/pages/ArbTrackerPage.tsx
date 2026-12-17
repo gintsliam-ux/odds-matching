@@ -5,7 +5,7 @@ import { RowsSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
 import { BookmakerLogo } from '../components/BookmakerLogo';
 import { useNumParam, useParam } from '../lib/urlState';
-import { fetchArbs, type ArbRow, type ArbTracker } from '../lib/db';
+import { fetchArbBooks, fetchArbs, type ArbRow, type ArbTracker } from '../lib/db';
 import { brandById } from '../lib/markets';
 import { marketLabel } from '../lib/marketLabel';
 import { eventSlug } from '../lib/routing';
@@ -71,9 +71,62 @@ function selectionText(r: ArbRow): string {
   return r.selection ?? '–';
 }
 
+/**
+ * Every book on one row's selection, best price first.
+ *
+ * Under the row rather than as columns across the table: no two selections
+ * are priced by the same set of books, so a column a book would be mostly
+ * gaps. Here each row lists just the books that have it.
+ */
+function BooksLine({ r }: { r: ArbRow }) {
+  const [books, setBooks] = useState<{ book: string; price: number }[] | null>(r.all ?? null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (r.all) return;
+    let cancelled = false;
+    fetchArbBooks(r)
+      .then((b) => { if (!cancelled) setBooks(b); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [r]);
+  return (
+    <tr className="border-b border-surface-border/50 bg-white/[0.02]">
+      <td />
+      <td colSpan={8} className="px-3 pb-2.5 pt-1">
+        {failed ? (
+          <span className="text-xs text-slate-600">Could not load the other books.</span>
+        ) : !books ? (
+          <span className="text-xs text-slate-600">Loading books…</span>
+        ) : books.length === 0 ? (
+          <span className="text-xs text-slate-600">No other book has a price on this right now.</span>
+        ) : (
+          <span className="flex flex-wrap items-center gap-1.5">
+            {books.map((b) => {
+              const ours = b.book === 'swiftbet' || b.book === 'mybet';
+              return (
+                <span
+                  key={b.book}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 ${
+                    b.book === r.brand ? 'border-sky-500/40 bg-sky-500/10' : 'border-surface-border bg-surface'
+                  }`}
+                >
+                  <Book id={b.book} size={13} />
+                  <span className={`text-xs tabular-nums ${ours ? 'font-semibold text-sky-200' : 'text-slate-300'}`}>{px(b.price)}</span>
+                </span>
+              );
+            })}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
 function Row({ r }: { r: ArbRow }) {
   const tone = r.edge >= 5 ? 'text-emerald-300' : r.edge >= 2 ? 'text-emerald-400/80' : 'text-slate-300';
+  const [open, setOpen] = useState(false);
   return (
+    <>
     <tr className="border-b border-surface-border/50 hover:bg-white/[0.03]">
       <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500">{startsIn(r.startsAt)}</td>
       <td className="max-w-[18rem] px-3 py-1.5">
@@ -104,8 +157,21 @@ function Row({ r }: { r: ArbRow }) {
       </td>
       <td className={`whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums ${tone}`}>+{r.edge.toFixed(1)}%</td>
       <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-500" title="The middle price across the other books">{px(r.median)}</td>
-      <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-500" title="Other books pricing this selection">{r.books}</td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          title={open ? 'Hide the books' : 'Show every book with a price on this'}
+          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs tabular-nums transition hover:bg-white/5 hover:text-slate-200 ${open ? 'bg-white/10 text-slate-100' : 'text-slate-500'}`}
+        >
+          {r.books}
+          <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </td>
     </tr>
+    {open && <BooksLine r={r} />}
+    </>
   );
 }
 

@@ -714,6 +714,8 @@ export interface ArbRow {
   event: string;
   sport: string;
   league: string | null;
+  /** The league's id: what /api/odds is asked with for the row's other books. */
+  leagueId?: string | null;
   startsAt: string;
   kind: 'market' | 'prop';
   brand: 'swiftbet' | 'mybet';
@@ -730,6 +732,28 @@ export interface ArbRow {
   books: number;
   /** Percent our price is over the best other book's. */
   edge: number;
+  /** Which outcome of the market this is (a game market's rows only). */
+  outcomeNo?: number | null;
+  /** Every book's price on this selection — sent with a prop; a game
+   *  market's are read from /api/odds when the row is opened. */
+  all?: { book: string; price: number }[];
+}
+
+/** Every book's price on one arb row's selection, best first. */
+export async function fetchArbBooks(r: ArbRow): Promise<{ book: string; price: number }[]> {
+  if (r.all) return r.all;
+  const rows = await apiGet<OddsRow[]>(
+    `/api/odds?fixtureId=${encodeURIComponent(r.fixtureId)}&sport=${encodeURIComponent(r.leagueId ?? r.sport)}`,
+  );
+  const best = new Map<string, number>();
+  for (const o of rows) {
+    const p = o.current_price;
+    if (o.market_id !== r.marketId || o.outcome_no !== r.outcomeNo || o.is_lay || p == null || !(p > 1)) continue;
+    if ((o.line ?? null) !== (r.line ?? null)) continue;
+    if (o.status && o.status !== 'active' && o.status !== 'open') continue;
+    if (!((best.get(o.sportsbook) ?? 0) >= p)) best.set(o.sportsbook, p);
+  }
+  return [...best].sort((a, b) => b[1] - a[1]).map(([book, price]) => ({ book, price }));
 }
 export interface ArbTracker {
   generatedAt: string;

@@ -103,7 +103,7 @@ export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
 
   const rows = [];
   const base = (e) => ({
-    fixtureId: e.id, event: e.name, sport: e.sport, league: e.league?.name ?? null, startsAt: e.startsAt,
+    fixtureId: e.id, event: e.name, sport: e.sport, league: e.league?.name ?? null, leagueId: e.league?.id ?? null, startsAt: e.startsAt,
   });
   mapped.forEach((e, i) => {
     const seen = new Set();
@@ -120,7 +120,7 @@ export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
       seen.add(k);
       rows.push({
         ...base(e), kind: 'market', brand: r.sportsbook, marketId: r.market_id, market: null,
-        selection: r.selection ?? null, line: r.line ?? null,
+        selection: r.selection ?? null, line: r.line ?? null, outcomeNo: r.outcome_no,
         price: ours, best: f.best, bestBook: f.book, next: f.next, median: f.median, books: f.n, edge,
       });
     }
@@ -147,6 +147,8 @@ export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
               rows.push({
                 ...base(e), kind: 'prop', brand, marketId: null, market: m.market,
                 selection: `${pl.name} ${side === 'over' ? 'Over' : 'Under'}`, line: l.line,
+                // Every book on this side of the line, ours included: the row's "all books".
+                all: Object.entries(prices).filter(([b, p]) => !EXCHANGE.has(b) && p > 1).sort((a, b) => b[1] - a[1]).map(([book, price]) => ({ book, price })),
                 price: ours, best: others[0][1], bestBook: others[0][0], next: vals[1] ?? null,
                 median: vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2, books: vals.length, edge,
               });
