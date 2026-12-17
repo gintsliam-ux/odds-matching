@@ -118,6 +118,10 @@ function Em({ pct, pl }: { pct: number | null | undefined; pl: number | null | u
   );
 }
 
+/** Expected dollars against the blend fair at the close: stake times that margin. */
+const closePl = (b: PendingBet): number | null =>
+  b.closeEmPct != null && b.stake != null ? Math.round(b.stake * b.closeEmPct) / 100 : null;
+
 /**
  * Does any row carry a Betfair starting price?
  *
@@ -148,9 +152,12 @@ export default function PendingBetsPage() {
    * judged against the CLOSE, and the ones that beat it were mispriced whether
    * or not they won. All is the default — the page is the book, not the alarm.
    */
-  const [view, setView] = useParam('view', 'all');
+  // Two tabs, Pending and Settled. Pending opens on the firmers, which is what
+  // the page is for; `all` is every open bet that can be compared. (`firmers`
+  // is the old name for the default and still read from a saved link.)
+  const [view, setView] = useParam('view', 'pending');
   const settled = view === 'settled';
-  const firmersOnly = view === 'firmers';
+  const firmersOnly = !settled && view !== 'all';
   const [brand, setBrand] = useParam('brand', 'all');
   const [sport, setSport] = useParam('sport', 'all');
 
@@ -236,7 +243,7 @@ export default function PendingBetsPage() {
      * 174% edge on $12 — the percentage alone has the two the wrong way round.
      */
     return settled
-      ? [...rows].sort((a, b) => Math.abs(b.emPl ?? 0) - Math.abs(a.emPl ?? 0))
+      ? [...rows].sort((a, b) => Math.abs(closePl(b) ?? 0) - Math.abs(closePl(a) ?? 0))
       : rows;
   }, [bets, firmersOnly, settled, brand, sport]);
 
@@ -266,12 +273,12 @@ export default function PendingBetsPage() {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-100">
               <Hourglass size={16} className="text-sky-400" />
-              Pending Bets
+              Bet Firmers
             </h1>
             <p className="mt-0.5 text-xs text-slate-500">
               {settled
-                ? `Settled in the last ${days} days where the customer beat the closing price`
-                : 'Open singles, with the price we show now beside the price the customer took'}
+                ? `Settled in the last ${days} days where the customer beat the closing price: where the price ended up, and the margin against the blend fair`
+                : 'Open bets whose price has shortened since the customer took it'}
             </p>
           </div>
 
@@ -288,17 +295,19 @@ export default function PendingBetsPage() {
                 <b className="tabular-nums text-slate-300">{c.judgeable}</b> judgeable ·{' '}
                 {money(c.stake)}
               </span>
-              {settled && c.emPl != null && (
-                <span
-                  title={`Expected margin as the enrichment stamped it, over the ${c.withEm ?? 0} of ${c.judgeable} judgeable bets it has priced. Negative is in our favour. The beats alone account for ${money(Math.abs(c.beatEmPl ?? 0))} against us, so this total is what the rest of the book earned back.`}
-                >
-                  EM{' '}
-                  <b className={`tabular-nums ${(c.emPl ?? 0) > 0 ? 'text-rose-300' : 'text-emerald-300/80'}`}>
-                    {(c.emPl ?? 0) > 0 ? '-' : '+'}
-                    {money(Math.abs(c.emPl ?? 0))}
-                  </b>
-                </span>
-              )}
+              {settled && shown.length > 0 && (() => {
+                // What the bets on screen cost against the blend fair at the close.
+                const total = shown.reduce((n, b) => n + (closePl(b) ?? 0), 0);
+                return (
+                  <span title="Expected dollars against the blend fair at the close, over the bets shown: stake times each bet's margin. Red is against us.">
+                    EM vs fair{' '}
+                    <b className={`tabular-nums ${total > 0 ? 'text-rose-300' : 'text-emerald-300/80'}`}>
+                      {total > 0 ? '-' : '+'}
+                      {money(Math.abs(Math.round(total)))}
+                    </b>
+                  </span>
+                );
+              })()}
               <span
                 title={
                   settled
@@ -319,40 +328,37 @@ export default function PendingBetsPage() {
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-surface-border/60 px-4 py-2">
           {([
-            ['all', 'All', 'Every open single we can compare.'],
-            ['firmers', 'Firmers', 'Open bets whose price has shortened since they were struck — the market moving towards the customer.'],
-            /*
-              Named for the bet STATE, not for the filter. All and Firmers are
-              open bets; this one is the settled book. What it shows within that
-              is the ones that beat the close, which is the only question worth
-              asking of a bet that is already over — so the filter lives in the
-              tooltip and the heading says which half of the book you are in.
-            */
-            ['settled', 'Settled', `Settled in the last ${days} days where the customer took a longer price than the market closed at, de-vigged. A price we should not have offered, whether or not it won.`],
-          ] as const).map(([key, label, title]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setView(key)}
-              title={title}
-              className={`${CHIP} ${
-                view === key
-                  ? 'bg-rose-500/15 text-rose-300'
-                  : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-              }`}
-            >
-              {key === 'all' ? (
-                'All'
-              ) : (
+            ['pending', 'Pending', 'Open bets whose price has shortened since they were struck: the market moving towards the customer.'],
+            ['settled', 'Settled', `Settled in the last ${days} days where the customer took a longer price than the market closed at: where it ended up, and the expected margin against the blend fair.`],
+          ] as const).map(([key, label, title]) => {
+            const on = key === 'settled' ? settled : !settled;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setView(key)}
+                title={title}
+                aria-pressed={on}
+                className={`${CHIP} ${on ? 'bg-rose-500/15 text-rose-300' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'}`}
+              >
                 <span className="inline-flex items-center gap-1">
                   <TrendingDown size={12} /> {label}
                 </span>
-              )}
-              {view === key && (
-                <span className="ml-1.5 tabular-nums opacity-60">{shown.length}</span>
-              )}
+                {on && <span className="ml-1.5 tabular-nums opacity-60">{shown.length}</span>}
+              </button>
+            );
+          })}
+          {!settled && (
+            <button
+              type="button"
+              onClick={() => setView(firmersOnly ? 'all' : 'pending')}
+              aria-pressed={!firmersOnly}
+              title="Every open bet that can be compared, firmed or not"
+              className={`${CHIP} ${!firmersOnly ? 'bg-white/10 text-slate-100' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'}`}
+            >
+              Include not firmed
             </button>
-          ))}
+          )}
           <span className="mx-1 h-4 w-px bg-surface-border" />
           {(['all', 'swiftbet', 'mybet', 'multis'] as const).map((b) => (
             <button
@@ -375,7 +381,7 @@ export default function PendingBetsPage() {
           </Dropdown>
           <span className="mx-1 h-4 w-px bg-surface-border" />
           <span className="text-xs text-slate-600">books</span>
-          {([['line', 'Under bet', 'Under each bet, the books that price it, best first'], ['cols', 'Columns', 'A fixed column for each book']] as const).map(([key, label, title]) => (
+          {([['line', 'Priced only', 'The books that price each bet, in its row, best first'], ['cols', 'All columns', 'A fixed column for each book']] as const).map(([key, label, title]) => (
             <button
               key={key}
               type="button"
@@ -423,7 +429,7 @@ export default function PendingBetsPage() {
 
       {state === 'error' && (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">
-          {error ?? 'Could not load pending bets.'}
+          {error ?? 'Could not load the bets.'}
         </div>
       )}
 
@@ -485,9 +491,9 @@ export default function PendingBetsPage() {
                 {settled && (
                   <th
                     className="px-2 py-2 text-center font-medium"
-                    title="Expected margin as the enrichment stamped it (enrichment.emPercent / emPnl) — the same number the scorecards and trader stats use, not a second calculation. Measured against the blend fair at MATCH time, near placement, which is a different question from the close this list filters on: a bet can score well at strike and still be beaten by the close, or the reverse. Each row's tooltip names the market the matcher resolved."
+                    title="Expected margin against the blend fair at the close: the price taken over the de-vigged closing price, as a percent of stake, with the dollars under it. Positive (red) is against us."
                   >
-                    EM
+                    EM vs fair
                   </th>
                 )}
                 {showBsp && (
@@ -496,6 +502,11 @@ export default function PendingBetsPage() {
                     title="Expected margin against the Betfair starting price — the closing price on the exchange. A racing column: no sport bet carries a BSP, so this appears only when a row has one."
                   >
                     BSP EM
+                  </th>
+                )}
+                {booksInline && (
+                  <th className="border-l border-surface-border px-2 py-2 text-left font-medium" title="Every book that prices this selection, best first">
+                    Books
                   </th>
                 )}
                 {!booksInline && columns.map((id) => {
@@ -521,7 +532,7 @@ export default function PendingBetsPage() {
                 return (
                 <Fragment key={`${b.brand}:${b.id}`}>
                 <tr
-                  className={`${bookLine.length ? '' : 'border-b border-surface-border/50'} hover:bg-white/[0.02] ${tint}`}
+                  className={`border-b border-surface-border/50 hover:bg-white/[0.02] ${tint}`}
                 >
                   <td className="whitespace-nowrap px-3 py-1.5">
                     <span
@@ -624,18 +635,14 @@ export default function PendingBetsPage() {
                     <td
                       className="whitespace-nowrap px-2 py-1.5 text-center tabular-nums"
                       title={
-                        b.emPct == null
-                          ? 'The enrichment has not priced this bet.'
-                          : `Struck against a fair of ${fmt(b.strikeFair)}${
-                              b.emMethod ? ` via ${b.emMethod}` : ''
-                            }${b.emScore != null ? ` (match score ${b.emScore})` : ''}.${
-                              b.closeEmPct != null
-                                ? ` Against the close instead it reads ${b.closeEmPct.toFixed(2)}%.`
-                                : ''
+                        b.closeEmPct == null
+                          ? 'No blend fair at the close for this bet.'
+                          : `Took ${fmt(b.price)} against a blend fair of ${fmt(b.closeFair)} at the close.${
+                              b.emPct != null ? ` The enrichment's own figure, against the fair when the bet was struck, is ${b.emPct.toFixed(2)}%.` : ''
                             }`
                       }
                     >
-                      <Em pct={b.emPct} pl={b.emPl} />
+                      <Em pct={b.closeEmPct} pl={closePl(b)} />
                     </td>
                   )}
                   {showBsp && (
@@ -644,6 +651,28 @@ export default function PendingBetsPage() {
                       title={b.bsp != null ? `Betfair SP ${fmt(b.bsp)}` : undefined}
                     >
                       <Em pct={b.bspEmPct} pl={b.bspEmPl} />
+                    </td>
+                  )}
+                  {/* As on the ticker: every book on the bet, in its row, in
+                      slots of one width so the prices read down the page. */}
+                  {booksInline && (
+                    <td className="border-l border-surface-border px-2 py-1.5 align-middle">
+                      {bookLine.length === 0 ? (
+                        <span className="text-slate-700">–</span>
+                      ) : (
+                        <span className="grid grid-cols-[repeat(6,3.5rem)] gap-x-1.5 gap-y-0.5">
+                          {bookLine.map(([id, p]) => {
+                            const info = brandById(id);
+                            const isBest = p === top && id !== 'betfair' && id !== 'betfair_lay';
+                            return (
+                              <span key={id} title={info?.name ?? id} className="inline-flex items-center gap-1">
+                                {info ? <BookmakerLogo brand={info} size={12} /> : <span className="text-[10px] text-slate-500">{id.slice(0, 3)}</span>}
+                                <span className={`text-xs tabular-nums ${isBest ? 'font-semibold text-emerald-300' : 'text-slate-400'}`}>{fmt(p as number)}</span>
+                              </span>
+                            );
+                          })}
+                        </span>
+                      )}
                     </td>
                   )}
                   {!booksInline && columns.map((id) => {
@@ -660,29 +689,6 @@ export default function PendingBetsPage() {
                     );
                   })}
                 </tr>
-                {bookLine.length > 0 && (
-                  <tr className={`border-b border-surface-border/50 ${tint}`}>
-                    {/* Right-aligned, under the price taken and ours. */}
-                    <td colSpan={13} className="px-2 pb-2 pt-0">
-                      <span className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
-                        {bookLine.map(([id, p]) => {
-                          const info = brandById(id);
-                          const isBest = p === top && id !== 'betfair' && id !== 'betfair_lay';
-                          return (
-                            <span
-                              key={id}
-                              title={info?.name ?? id}
-                              className={`inline-flex items-center gap-1 rounded px-1 py-0.5 ${isBest ? 'bg-emerald-500/10' : ''}`}
-                            >
-                              {info ? <BookmakerLogo brand={info} size={12} /> : <span className="text-[11px] text-slate-400">{id}</span>}
-                              <span className={`text-xs tabular-nums ${isBest ? 'text-emerald-300' : 'text-slate-300'}`}>{fmt(p as number)}</span>
-                            </span>
-                          );
-                        })}
-                      </span>
-                    </td>
-                  </tr>
-                )}
                 </Fragment>
                 );
               })}

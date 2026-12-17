@@ -942,8 +942,8 @@ export default function TickerPage() {
               </span>
             )}
             <Seg label="Books">
-              <SegButton on={booksInline} onClick={() => setBooks('line')} title="Under each bet, the books that price it, best first">Under bet</SegButton>
-              <SegButton on={!booksInline} onClick={() => setBooks('cols')} title="A fixed column for each book">Columns</SegButton>
+              <SegButton on={booksInline} onClick={() => setBooks('line')} title="The books that price each bet, in its row, best first">Priced only</SegButton>
+              <SegButton on={!booksInline} onClick={() => setBooks('cols')} title="A fixed column for each book">All columns</SegButton>
             </Seg>
             <Seg label="Status">
               {(['all', 'open', 'settled'] as const).map((st) => (
@@ -1076,7 +1076,7 @@ export default function TickerPage() {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {state === 'loading' && bets.length === 0 ? (
-          <BetsTableSkeleton rows={14} cols={booksInline ? 10 : columns.length + 10} />
+          <BetsTableSkeleton rows={14} cols={booksInline ? 11 : columns.length + 10} />
         ) : state === 'error' ? (
           <p className="px-5 py-8 text-sm text-rose-300">The bet feed could not be loaded.</p>
         ) : shown.length === 0 && state === 'ready' ? (
@@ -1154,6 +1154,11 @@ export default function TickerPage() {
                     <span>Fair</span>
                   </div>
                 </th>
+                {booksInline && (
+                  <th className="border-l border-surface-border px-2 py-2 text-left font-medium" title="Every book that prices this selection, best first">
+                    Books
+                  </th>
+                )}
                 {!booksInline && columns.map((id) => {
                   const brandInfo = brandById(id);
                   return (
@@ -1187,7 +1192,7 @@ export default function TickerPage() {
                   <tr
                     // A refused bet is tinted rather than removed — it is worth
                     // seeing that the book turned it down.
-                    className={`${bookLine.length ? '' : 'border-b border-surface-border/40'} hover:bg-white/[0.02] ${tint}`}
+                    className={`border-b border-surface-border/40 hover:bg-white/[0.02] ${tint}`}
                     title={b.rejected ? 'Rejected by the book' : undefined}
                   >
                     <td className="whitespace-nowrap px-3 py-1.5">
@@ -1310,6 +1315,33 @@ export default function TickerPage() {
                         estimated={!!b.fairEstimated}
                       />
                     </td>
+                    {/*
+                      Every book that prices the bet, in the row beside its own
+                      price and the fairs, best first. Each sits in a slot of
+                      one width, so the first slot down the page is always the
+                      best price on offer, the second the next, and the numbers
+                      line up to be read down as well as across. Six to a line.
+                    */}
+                    {booksInline && (
+                      <td className="border-l border-surface-border px-2 py-1.5 align-middle">
+                        {bookLine.length === 0 ? (
+                          <span className="text-slate-700">–</span>
+                        ) : (
+                          <span className="grid grid-cols-[repeat(6,3.5rem)] gap-x-1.5 gap-y-0.5">
+                            {bookLine.map(([id, p]) => {
+                              const info = brandById(id);
+                              const isBest = p === best && !NOT_BEST.has(id);
+                              return (
+                                <span key={id} title={info?.name ?? id} className="inline-flex items-center gap-1">
+                                  {info ? <BookmakerLogo brand={info} size={12} /> : <span className="text-[10px] text-slate-500">{id.slice(0, 3)}</span>}
+                                  <span className={`text-xs tabular-nums ${isBest ? 'font-semibold text-emerald-300' : 'text-slate-400'}`}>{fmt(p as number)}</span>
+                                </span>
+                              );
+                            })}
+                          </span>
+                        )}
+                      </td>
+                    )}
                     {!booksInline && columns.map((id) => {
                       const p = b.prices?.[id] ?? null;
                       return (
@@ -1326,31 +1358,6 @@ export default function TickerPage() {
                       );
                     })}
                   </tr>
-                  {bookLine.length > 0 && (
-                    <tr className={`border-b border-surface-border/40 ${tint}`}>
-                      {/* Right-aligned, so the books' prices sit directly
-                          under the bet's own price and the two fairs: the
-                          numbers being compared are in one place. */}
-                      <td colSpan={10} className="px-2 pb-2 pt-0">
-                        <span className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
-                          {bookLine.map(([id, p]) => {
-                            const info = brandById(id);
-                            const isBest = p === best && !NOT_BEST.has(id);
-                            return (
-                              <span
-                                key={id}
-                                title={info?.name ?? id}
-                                className={`inline-flex items-center gap-1 rounded px-1 py-0.5 ${isBest ? 'bg-emerald-500/10' : ''}`}
-                              >
-                                {info ? <BookmakerLogo brand={info} size={12} /> : <span className="text-[11px] text-slate-400">{id}</span>}
-                                <span className={`text-xs tabular-nums ${isBest ? 'text-emerald-300' : 'text-slate-300'}`}>{fmt(p as number)}</span>
-                              </span>
-                            );
-                          })}
-                        </span>
-                      </td>
-                    </tr>
-                  )}
                   </Fragment>
                 );
               })}

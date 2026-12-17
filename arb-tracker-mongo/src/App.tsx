@@ -918,7 +918,7 @@ export default function App() {
             {caps.bets && deskOnly && <RailLink to="/late-bets" icon={AlertTriangle}>Late Bets</RailLink>}
             {/* Admin only, matching ADMIN_ONLY on the server. */}
             {caps.bets && user?.role === 'admin' && (
-              <RailLink to="/pending" icon={Hourglass}>Pending Bets</RailLink>
+              <RailLink to="/pending" icon={Hourglass}>Bet Firmers</RailLink>
             )}
           </RailGroup>
 

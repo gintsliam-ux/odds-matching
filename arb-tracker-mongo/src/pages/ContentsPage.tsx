@@ -157,16 +157,17 @@ const PAGES: Page[] = [
     ],
   },
   {
-    title: 'Pending Bets',
+    title: 'Bet Firmers',
     icon: Hourglass,
     path: '/pending',
     gate: 'admin',
     bets: true,
-    summary: 'Bets still open, and what the market has done to them since they were placed.',
+    summary: 'Bets whose price has shortened since the customer took it: the open ones, and the settled ones with where they ended up.',
     points: [
       'Each row compares the price the customer took with the price we show on that selection now.',
       'A firmer is a selection now shorter than the price taken: the market has moved the customer\'s way.',
       'The time shown is how long until the event starts, since a firmer nine minutes from the start is a different problem from one three days out.',
+      'Pending lists the open firmers; Settled lists the bets that beat the closing price, with the margin against the blend fair at the close.',
     ],
   },
   {
