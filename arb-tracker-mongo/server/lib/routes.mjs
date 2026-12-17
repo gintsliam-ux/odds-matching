@@ -26,6 +26,7 @@ import {
 } from './mapping.mjs';
 import { closeBets } from './betsMongo.mjs';
 import { cached, invalidate } from './cache.mjs';
+import { readDurable, writeDurable } from './durable.mjs';
 import { fetchPulse } from './pulse.mjs';
 import { attachEm, pendingBets, settledBets } from './pending.mjs';
 import {
@@ -178,7 +179,10 @@ const ROUTES = {
        * corrects it. Inside the same cache entry a fixed EM waited up to two
        * hours behind prices that had not moved at all.
        */
-      const core = await cached('pending:settled', 60 * 60_000, settledBets, { maxStaleMs: 60 * 60_000 });
+      // Read from the stored copy, which the half-hourly warm call keeps
+      // fresh, so nobody opening the page waits on the working-out. Held in
+      // this instance's memory for five minutes on top, to save the read.
+      const core = await cached('pending:settled', 5 * 60_000, settledCore, { maxStaleMs: 60 * 60_000 });
       return attachEm(core);
     }
     return cached('pending', 60_000, pendingBets, { maxStaleMs: 60_000 });
@@ -606,7 +610,47 @@ function stripHistory(body) {
   });
 }
 
-const PUBLIC = new Set(['/api/auth', '/api/auth/handoff', '/api/capabilities']);
+const PUBLIC = new Set(['/api/auth', '/api/auth/handoff', '/api/capabilities', '/api/warm/settled']);
+
+/*
+ * The settled bets' closing prices, worked out at most once at a time.
+ *
+ * `settledCore` is what a page request reads: the stored copy if there is one
+ * no older than SETTLED_MAX_AGE_MS, else it works the answer out and stores
+ * it (the first request after a long silence, or an instance with no store).
+ *
+ * `warmSettled` is what the schedule calls. It needs no sign-in because it
+ * gives nothing away (it answers with a time and a count), and it cannot be
+ * used to load the server: a copy younger than SETTLED_FRESH_MS is left alone,
+ * and two refreshes never run at once on an instance.
+ */
+const SETTLED_KEY = 'pending:settled';
+const SETTLED_FRESH_MS = 20 * 60_000;
+const SETTLED_MAX_AGE_MS = 3 * 60 * 60_000;
+let settledRefresh = null;
+function refreshSettled() {
+  if (!settledRefresh) {
+    settledRefresh = settledBets()
+      .then(async (value) => {
+        if (value?.configured) await writeDurable(SETTLED_KEY, value);
+        return value;
+      })
+      .finally(() => { settledRefresh = null; });
+  }
+  return settledRefresh;
+}
+async function settledCore() {
+  const stored = await readDurable(SETTLED_KEY);
+  if (stored && Date.now() - stored.at < SETTLED_MAX_AGE_MS) return stored.value;
+  return refreshSettled();
+}
+async function warmSettled() {
+  const stored = await readDurable(SETTLED_KEY);
+  const age = stored ? Date.now() - stored.at : null;
+  if (age != null && age < SETTLED_FRESH_MS) return { ok: true, refreshed: false, ageMins: Math.round(age / 60_000) };
+  const value = await refreshSettled();
+  return { ok: Boolean(value?.configured), refreshed: true, judgeable: value?.counts?.judgeable ?? null };
+}
 
 /** Auth is on when there is a secret to sign with. */
 const AUTH_CONFIGURED = Boolean(process.env.AUTH_SECRET);
@@ -742,6 +786,7 @@ export async function handleApi({ method, pathname, searchParams, body, cookies 
     return { status: 503, body: { error: 'auth is not configured on this instance (AUTH_SECRET is unset)' } };
   }
 
+  if (path === '/api/warm/settled') return { status: 200, body: await warmSettled() };
   if (path === '/api/auth') return authRoute(method, searchParams, body, cookies);
   if (path === '/api/auth/handoff') return handoffRoute(method, searchParams);
 

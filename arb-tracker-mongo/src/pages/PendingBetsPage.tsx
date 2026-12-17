@@ -569,7 +569,8 @@ export default function PendingBetsPage() {
                     <div className="text-slate-200">{dateTime(b.placedAt)}</div>
                     <div className={SUB} title={b.startsAt ? `Starts ${dateTime(b.startsAt)}` : undefined}>{startText(b.startsAt)}</div>
                   </td>
-                  <td className="max-w-[15rem] px-2 py-1.5" title={b.event ?? ''}>
+                  {/* Narrower on the settled tab, which has two more columns to fit. */}
+                  <td className={`${settled ? 'max-w-[12.5rem] 2xl:max-w-[15rem]' : 'max-w-[15rem]'} px-2 py-1.5`} title={b.event ?? ''}>
                     <div className="truncate text-slate-200">
                       {b.fixtureId && b.event ? (
                         <Link
@@ -586,7 +587,7 @@ export default function PendingBetsPage() {
                       {[b.sport, b.tournament].filter(Boolean).join(' · ') || '–'}
                     </div>
                   </td>
-                  <td className="max-w-[14rem] px-2 py-1.5" title={b.outcome ?? ''}>
+                  <td className={`${settled ? 'max-w-[11.5rem] 2xl:max-w-[14rem]' : 'max-w-[14rem]'} px-2 py-1.5`} title={b.outcome ?? ''}>
                     <div className="truncate text-slate-200">{b.outcome ?? '–'}</div>
                     <div className={`truncate ${SUB}`}>{marketLabel(b.market) || '–'}</div>
                   </td>
@@ -673,7 +674,7 @@ export default function PendingBetsPage() {
                       {bookLine.length === 0 ? (
                         <span className="text-slate-700">–</span>
                       ) : (
-                        <span className={`grid gap-x-1.5 gap-y-0.5 ${settled ? 'grid-cols-[repeat(3,3.4rem)] 2xl:grid-cols-[repeat(5,3.5rem)]' : 'grid-cols-[repeat(4,3.4rem)] 2xl:grid-cols-[repeat(6,3.5rem)]'}`}>
+                        <span className={`grid gap-x-1.5 gap-y-0.5 ${settled ? 'grid-cols-[repeat(3,3.25rem)] 2xl:grid-cols-[repeat(5,3.5rem)]' : 'grid-cols-[repeat(4,3.4rem)] 2xl:grid-cols-[repeat(6,3.5rem)]'}`}>
                           {bookLine.map(([id, p]) => {
                             const info = brandById(id);
                             const isBest = p === top && id !== 'betfair' && id !== 'betfair_lay';
