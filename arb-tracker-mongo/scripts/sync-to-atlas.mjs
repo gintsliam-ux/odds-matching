@@ -788,6 +788,10 @@ async function ensureIndexes(D) {
     // anchored prefix needs this or it is a scan of 51k documents on Atlas.
     ['markets', { marketKey: 1 }, {}, 'mybet'],
     ['event_mapping', { optic_fixture_id: 1 }, {}],
+    // The other way in: a bet carries the brand's event id and needs the
+    // fixture. The ticker, settlement, late bets and the firmers all ask it,
+    // and without this each ask read all 184,000 mappings.
+    ['event_mapping', { gutsy_event_id: 1 }, {}],
     ['event_mapping', { provider: 1, optic_fixture_id: 1 }, { unique: true }],
     ['competition_mapping', { optic_league: 1 }, {}],
     ['competition_mapping', { provider: 1 }, {}],
