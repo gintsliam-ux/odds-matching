@@ -330,6 +330,12 @@ function swiftRows(ev, { home, away, sport }) {
       // "Sesi SP/Franca BC" has a slash and is a team; the combo test only
       // applies to a selection that is not one of the event's own teams.
       if (COMBO_SELECTION.test(sName) && swiftSide(sName, ev) == null) continue;
+      // A result-and-total double ("Cádiz and Over +1.5", "Draw and Under
+      // +2.5") is two legs, not a team total: the "Over 1.5" in it parsed as
+      // one, and 306 of every 1,470 of our prices were rows of a market no
+      // other book's team total is. "and Over/Under", not the word "and":
+      // "Bosnia and Herzegovina" is a team.
+      if (/\band (over|under)\b/i.test(sName)) continue;
       /*
        * The bet parser decides the market, so a market it refuses — a player
        * prop, a combo, a period nothing prices — is refused here too. That is

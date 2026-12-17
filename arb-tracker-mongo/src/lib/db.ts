@@ -734,6 +734,8 @@ export interface ArbRow {
   edge: number;
   /** Which outcome of the market this is (a game market's rows only). */
   outcomeNo?: number | null;
+  /** The outcome's slug, on a market with no sides (a margin band, a tri bet). */
+  sel?: string | null;
   /** Every book's price on this selection — sent with a prop; a game
    *  market's are read from /api/odds when the row is opened. */
   all?: { book: string; price: number }[];
@@ -748,8 +750,10 @@ export async function fetchArbBooks(r: ArbRow): Promise<{ book: string; price: n
   const best = new Map<string, number>();
   for (const o of rows) {
     const p = o.current_price;
-    if (o.market_id !== r.marketId || o.outcome_no !== r.outcomeNo || o.is_lay || p == null || !(p > 1)) continue;
-    if ((o.line ?? null) !== (r.line ?? null)) continue;
+    if (o.market_id !== r.marketId || o.is_lay || p == null || !(p > 1)) continue;
+    if (r.sel) {
+      if ((o.normalized_selection ?? '').replace(/_by_(\d+(?:_plus)?)$/, '_$1') !== r.sel) continue;
+    } else if (o.outcome_no !== r.outcomeNo || (o.line ?? null) !== (r.line ?? null)) continue;
     if (o.status && o.status !== 'active' && o.status !== 'open') continue;
     if (!((best.get(o.sportsbook) ?? 0) >= p)) best.set(o.sportsbook, p);
   }
