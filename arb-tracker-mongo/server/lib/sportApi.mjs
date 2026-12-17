@@ -637,6 +637,21 @@ export async function apiBrandMarkets({ swift = null, mybet = null } = {}) {
   return { swiftbet: body?.swiftbet ?? null, mybet: body?.mybet ?? null };
 }
 
+/**
+ * Mybet's own markets for many events in a call, from the surface's indexed
+ * copy: `Map<event id, market docs>`. See storedMybetDocs in brandOdds.mjs
+ * for why this is read here and not from Mybet's store.
+ */
+export async function apiMybetMarkets(eventIds) {
+  const out = new Map();
+  const ids = [...new Set((eventIds ?? []).map(String).filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 80) {
+    const body = await call('mybet-markets', { ids: ids.slice(i, i + 80).join(',') });
+    for (const [id, docs] of Object.entries(body?.markets ?? {})) out.set(String(id), docs);
+  }
+  return out;
+}
+
 const FUTURES_TTL_MS = 5 * 60_000;
 const FUTURE_ODDS_TTL_MS = 60_000;
 

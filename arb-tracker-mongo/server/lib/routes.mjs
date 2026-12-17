@@ -185,7 +185,7 @@ const ROUTES = {
       const core = await cached('pending:settled', 5 * 60_000, settledCore, { maxStaleMs: 60 * 60_000 });
       return attachEm(core);
     }
-    return cached('pending', 60_000, pendingBets, { maxStaleMs: 60_000 });
+    return cached('pending', 30_000, pendingBets, { maxStaleMs: 60_000 });
   },
 
   'GET /api/bets': async (url) => {
@@ -260,7 +260,7 @@ const ROUTES = {
    */
   'GET /api/arbs': (url) => {
     const hours = [6, 12, 24, 48, 168].includes(Number(url.searchParams.get('hours'))) ? Number(url.searchParams.get('hours')) : 48;
-    return cached(`arbs:${hours}`, 120_000, () => arbTracker({ hours }), { maxStaleMs: 15 * 60_000 });
+    return cached(`arbs:${hours}`, 60_000, () => arbTracker({ hours }), { maxStaleMs: 15 * 60_000 });
   },
 
   'GET /api/movers': (url) => {

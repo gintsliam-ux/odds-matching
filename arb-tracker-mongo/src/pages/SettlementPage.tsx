@@ -66,7 +66,7 @@ export default function SettlementPage() {
   const [mins, setMins] = useNumParam('mins', 30);
   const [open, setOpen] = useState<string | null>(null);
 
-  // Refreshed each minute; `loading` only while there is nothing to show.
+  // Refreshed every thirty seconds; `loading` only while there is nothing to show.
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -82,7 +82,7 @@ export default function SettlementPage() {
           setState('error');
         });
     load();
-    const id = setInterval(load, 60_000);
+    const id = setInterval(load, 30_000);
     return () => {
       cancelled = true;
       clearInterval(id);

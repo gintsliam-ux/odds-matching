@@ -31,7 +31,7 @@
 
 import { betsConfigured, betsDb } from './betsMongo.mjs';
 import { coll } from './mongo.mjs';
-import { brandOddsFor } from './brandOdds.mjs';
+import { brandOddsFor, brandOddsForMany } from './brandOdds.mjs';
 import {
   classifyLeadSegments, enrich, mapMulti, mapSwift, pickByName, sameLine, SPORT_SINGLE,
 } from './ticker.mjs';
@@ -646,13 +646,28 @@ async function ourPricesFromGrid(bets) {
     .project({ _id: 0, fixture_id: 1, home_team: 1, away_team: 1, sport: 1 })
     .toArray();
   const sides = new Map(fixtures.map((f) => [f.fixture_id, f]));
+  /*
+   * Games not yet started are read together, current prices only. A game
+   * under way keeps the one-at-a-time read with its stored history, because
+   * that is where a started game's Swiftbet prices are: the live feed drops
+   * them at the start.
+   */
+  const now = Date.now();
+  const startedIds = new Set(ids.filter((id) => (wanted.get(id) ?? []).some((b) => b.startsAt && Date.parse(b.startsAt) <= now)));
+  const ahead = ids.filter((id) => !startedIds.has(id) && sides.get(id));
+  const aheadRows = await brandOddsForMany(
+    ahead.map((id) => ({ id, home: sides.get(id).home_team, away: sides.get(id).away_team, sport: sides.get(id).sport })),
+    { width: 8 },
+  ).catch(() => ahead.map(() => []));
+  const rowsById = new Map(ahead.map((id, k) => [id, aheadRows[k] ?? []]));
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(8, ids.length) }, async () => {
     while (i < ids.length) {
       const id = ids[i++];
       const f = sides.get(id);
       if (!f) continue;
-      const rows = await brandOddsFor(id, { home: f.home_team, away: f.away_team, sport: f.sport }).catch(() => []);
+      const rows = rowsById.get(id)
+        ?? await brandOddsFor(id, { home: f.home_team, away: f.away_team, sport: f.sport }).catch(() => []);
       for (const b of wanted.get(id)) {
         const own = ownOf(b);
         const m = b.matched;

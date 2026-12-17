@@ -2,7 +2,7 @@ import { coll } from './mongo.mjs';
 import { isApi } from './source.mjs';
 import { betsConfigured } from './betsMongo.mjs';
 import { cachedBoard } from './queries.mjs';
-import { brandOddsFor } from './brandOdds.mjs';
+import { brandOddsForMany } from './brandOdds.mjs';
 import { apiBestPrices } from './sportApi.mjs';
 import { propsForFixture } from './props.mjs';
 
@@ -110,7 +110,8 @@ export async function arbTracker({ hours = 48, minBooks = 1 } = {}) {
   if (!mapped.length) return { ...empty, counts: { fixtures: upcoming.length, mapped: 0, rows: 0 } };
 
   const [brandRows, best] = await Promise.all([
-    pool(mapped, BRAND_POOL, (e) => brandOddsFor(e.id, { home: e.home, away: e.away, sport: e.league?.id ?? e.sport })),
+    // Upcoming games and current prices only, read for all of them at once.
+    brandOddsForMany(mapped.map((e) => ({ id: e.id, home: e.home, away: e.away, sport: e.league?.id ?? e.sport })), { width: BRAND_POOL }),
     (isApi ? apiBestPrices(mapped.map((e) => e.id)) : localBest(mapped.map((e) => e.id))).catch(() => []),
   ]);
   const field = new Map(best.map((b) => [b.sel ? flatKey(b.fixture_id, b.market_id, b.sel) : keyOf(b.fixture_id, b.market_id, b.line, b.outcome_no), b]));

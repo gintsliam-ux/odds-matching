@@ -152,7 +152,9 @@ export default function EventView() {
           setOdds({ id: selected.id, markets: built.groups, books: built.books });
         })
         .catch(() => {});
-    }, 30_000);
+      // Fifteen seconds: the server holds a fixture's odds for ten, so this is
+      // about as often as a new answer can exist. It was thirty.
+    }, 15_000);
     return () => {
       cancelled = true;
       clearInterval(id);

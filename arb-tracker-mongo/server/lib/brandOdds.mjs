@@ -22,7 +22,7 @@
  * which renders a book only when a row carries a price for it.
  */
 import { coll, mirrorConfigured } from './mongo.mjs';
-import { apiBrandMarkets } from './sportApi.mjs';
+import { apiBrandMarkets, apiMybetMarkets } from './sportApi.mjs';
 import { betsConfigured, betsDb, mybetDb } from './betsMongo.mjs';
 import { parseBetMarket } from './ticker.mjs';
 
@@ -671,9 +671,40 @@ export function mybetStateOf(market, sel) {
   return 'open';
 }
 
-async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()) {
+/**
+ * Mybet's markets as the surface keeps them, in the shape the reader below
+ * expects of the store's own documents.
+ *
+ * The store (`mybet.markets` on Atlas) has no index on the event a market
+ * belongs to, so finding one event's markets examined every document in it:
+ * 121,961 of them, half a second, on every event page opened and for every
+ * game on the arb tracker, against a cluster the scrapers share. The copy
+ * brand-markets.mjs keeps on the NAS is indexed on the event, a minute behind
+ * at most, and was checked equal to the source (183 of 183 markets across 14
+ * events, every price and status). It flattens a selection's price, which is
+ * all this puts back.
+ */
+const storedMybetDocs = (markets) =>
+  (markets ?? []).map((m) => ({
+    name: m.name,
+    market_type_code: m.market_type_code,
+    segment: m.segment,
+    updated_at: m.updated_at,
+    betting_status: m.betting_status,
+    display_status: m.display_status,
+    marketKey: m.market_key,
+    selections: (m.selections ?? []).map((x) => ({
+      ...x,
+      products: { FixedWin: { price: x.price, opening_price: x.open } },
+    })),
+  }));
+
+async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map(), stored = null) {
+  if (eventId == null) return [];
+  // The surface's copy where it has the event; the store only as a fallback.
+  if (stored?.length) return mybetRowsFromDocs(storedMybetDocs(stored), { home, away, sport }, moves);
   const db = await mybetDb();
-  if (!db || eventId == null) return [];
+  if (!db) return [];
   /*
    * The feed stopped writing `generationwebEventId` on 29 Oct 2026; since
    * then a market's only link to its event is the `<eventId>-<market>`
@@ -687,7 +718,10 @@ async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()
     .limit(400)
     .toArray()
     .catch(() => []);
+  return mybetRowsFromDocs(docs, { home, away, sport }, moves);
+}
 
+function mybetRowsFromDocs(docs, { home, away, sport }, moves = new Map()) {
   const out = [];
   for (const d of docs) {
     /*
@@ -859,10 +893,20 @@ async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()
   return out;
 }
 
-export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
+/*
+ * `history: false` for a caller that reads the current prices of many
+ * fixtures and nothing behind them (the arb tracker, the firmers page). The
+ * stored moves are one request a fixture to the price surface, which allows
+ * ten a second: two hundred fixtures were twenty-two seconds of waiting for
+ * price ladders nobody then looked at. They are also where a STARTED game's
+ * Swiftbet prices come from, so a caller that wants those must not pass it.
+ */
+export async function brandOddsFor(fixtureId, { home, away, sport } = {}, { history = true, links: given = null, mybetDocs = null } = {}) {
   if (!fixtureId || !betsConfigured) return [];
   try {
-    const links = await (await coll('eventMapping'))
+    // A caller reading many fixtures hands over the mapping and Mybet's
+    // markets it fetched for all of them at once: see brandOddsForMany.
+    const links = given ?? await (await coll('eventMapping'))
       .find({ optic_fixture_id: fixtureId, gutsy_event_id: { $ne: null } })
       .project({ _id: 0, provider: 1, gutsy_event_id: 1 })
       .toArray();
@@ -879,7 +923,9 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
      * is the history behind Mybet's, and the whole of Swiftbet's once the game
      * has started and its feed has emptied the event.
      */
-    const stored = await apiBrandMarkets({ swift: swiftId, mybet: mybetId }).catch(() => ({ swiftbet: null, mybet: null }));
+    const stored = history
+      ? await apiBrandMarkets({ swift: swiftId, mybet: mybetId }).catch(() => ({ swiftbet: null, mybet: null }))
+      : { swiftbet: null, mybet: null };
     const moves = new Map();
     for (const m of stored.mybet?.markets ?? []) {
       for (const x of m.selections ?? []) {
@@ -888,9 +934,16 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
       }
     }
     const [swiftLive, mybetEv, bookAll] = await Promise.all([
-      swiftId ? db.collection('events').findOne({ _id: String(swiftId) }).catch(() => null) : null,
+      // Without each selection's price ladder where the caller reads only the
+      // current price: it is a third to two thirds of a document that runs
+      // to a megabyte on a big game.
+      swiftId
+        ? db.collection('events')
+            .findOne({ _id: String(swiftId) }, history ? {} : { projection: { 'markets.selections.price_history': 0 } })
+            .catch(() => null)
+        : null,
       mybetId ? db.collection('mybet_events').findOne({ _id: Number(mybetId) }).catch(() => null) : null,
-      mybetId ? mybetMarketRows(mybetId, { home, away, sport }, moves).catch(() => []) : [],
+      mybetId ? mybetMarketRows(mybetId, { home, away, sport }, moves, mybetDocs ?? stored.mybet?.markets ?? null).catch(() => []) : [],
     ]);
     /*
      * Once a Swiftbet game has started, the collector's last read is the price
@@ -959,4 +1012,43 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}) {
 }
 
 /** Whether this instance can read the brand stores at all. */
+/**
+ * The brands' current prices for many fixtures: one mapping read and one
+ * Mybet read for all of them, then each fixture's own rows.
+ *
+ * For the pages that look across the book (the arb tracker, the firmers).
+ * Done a fixture at a time it was a mapping lookup, a request for price
+ * history nobody read and a scan of Mybet's whole store, for each of two
+ * hundred games. `events` is [{ id, home, away, sport }]; the answer is in
+ * the same order.
+ */
+export async function brandOddsForMany(events, { width = 16 } = {}) {
+  if (!events.length || !betsConfigured) return events.map(() => []);
+  const all = await (await coll('eventMapping'))
+    .find({ optic_fixture_id: { $in: events.map((e) => e.id) }, gutsy_event_id: { $ne: null } })
+    .project({ _id: 0, optic_fixture_id: 1, provider: 1, gutsy_event_id: 1 })
+    .toArray();
+  const byFixture = new Map();
+  for (const l of all) (byFixture.get(l.optic_fixture_id) ?? byFixture.set(l.optic_fixture_id, []).get(l.optic_fixture_id)).push(l);
+  const mybetIds = all.filter((l) => l.provider === 'mybet').map((l) => String(l.gutsy_event_id));
+  // No copy to read (a failed call) leaves each fixture to its own lookup.
+  const docs = await apiMybetMarkets(mybetIds).catch(() => null);
+  const out = new Array(events.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(width, events.length) }, async () => {
+    while (i < events.length) {
+      const k = i++;
+      const e = events[k];
+      const links = byFixture.get(e.id) ?? [];
+      const mybetId = links.find((l) => l.provider === 'mybet')?.gutsy_event_id;
+      out[k] = await brandOddsFor(e.id, e, {
+        history: false,
+        links,
+        mybetDocs: docs && mybetId != null ? docs.get(String(mybetId)) ?? [] : null,
+      }).catch(() => []);
+    }
+  }));
+  return out;
+}
+
 export const brandOddsConfigured = () => betsConfigured && (mirrorConfigured || true);

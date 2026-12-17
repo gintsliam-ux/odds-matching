@@ -64,7 +64,7 @@ export default function LateBetsPage() {
   const [hours, setHours] = useNumParam('hours', 24);
   const [brand, setBrand] = useParam('brand', 'all');
 
-  // Refreshed each minute; `loading` only while there is nothing to show.
+  // Refreshed every thirty seconds; `loading` only while there is nothing to show.
   useEffect(() => {
     let cancelled = false;
     // The rows on screen are the last filter's until this lands; say so.
@@ -84,7 +84,7 @@ export default function LateBetsPage() {
           setBusy(false);
         });
     load();
-    const id = setInterval(load, 60_000);
+    const id = setInterval(load, 30_000);
     return () => {
       cancelled = true;
       clearInterval(id);

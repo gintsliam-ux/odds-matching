@@ -174,7 +174,7 @@ export default function PendingBetsPage() {
      * Each view polls at its own server TTL, because a poll that beats the
      * cache cannot return anything but the payload already on screen.
      *
-     * Open: a minute, which is the route's TTL and the order the brand stores
+     * Open: thirty seconds, which is the route's TTL; the brand stores
      * are scraped on.
      *
      * Settled: an hour, which is the route's TTL — the comment here already
@@ -188,7 +188,7 @@ export default function PendingBetsPage() {
      * settled view that is the right side of the trade: the rows are immutable
      * and the only thing a refresh adds is bets that have settled since.
      */
-    const id = setInterval(load, settled ? 60 * 60_000 : 60_000);
+    const id = setInterval(load, settled ? 10 * 60_000 : 30_000);
     return () => {
       cancelled = true;
       clearInterval(id);

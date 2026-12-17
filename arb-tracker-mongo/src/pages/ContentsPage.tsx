@@ -151,7 +151,7 @@ const PAGES: Page[] = [
     points: [
       'A game that is over with open bets is marked Missing once it has waited long enough (30 minutes by default); the wait counts from when the game finished, not from kick-off.',
       'Games still in play are listed too, so you can see what is about to need resulting. Missing settlement narrows to the overdue ones.',
-      'The brand switch shows one book\'s bets. The number in the Bets column opens the bets on that game. It refreshes every minute.',
+      'The brand switch shows one book\'s bets. The number in the Bets column opens the bets on that game. It refreshes every 30 seconds.',
     ],
   },
   {
