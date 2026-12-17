@@ -131,7 +131,9 @@ export function SubTabs<T extends string>({
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.key)}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+            // The same chip the tool pages' filter bars use: one shape for a
+            // choice wherever it is made.
+            className={`flex shrink-0 items-center rounded-md px-2.5 py-1 text-xs font-medium transition ${
               selected
                 ? t.tone ?? 'bg-emerald-500/15 text-emerald-300'
                 : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
@@ -139,7 +141,7 @@ export function SubTabs<T extends string>({
           >
             {t.label}
             {t.badge != null && t.badge !== '' && (
-              <span className="text-[10px] tabular-nums opacity-70">{t.badge}</span>
+              <span className="ml-1.5 tabular-nums opacity-60">{t.badge}</span>
             )}
           </button>
         );

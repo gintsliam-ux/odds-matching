@@ -4,7 +4,7 @@ import { Search, Trophy } from 'lucide-react';
 import { LeagueBadge } from '../components/LeagueBadge';
 import { SignOut } from '../components/SignOut';
 import { EventDetail } from '../components/EventDetail';
-import { RowsSkeleton } from '../components/Skeleton';
+import { EventPageSkeleton, RowsSkeleton } from '../components/Skeleton';
 import { fetchFutureOdds, fetchFutures, type FutureItem, type FuturesList } from '../lib/db';
 import { buildMarkets, FUTURES_LEAGUE, type Bookmaker, type MarketGroup, type OddsRow } from '../lib/markets';
 import { useFlagParam, useParam } from '../lib/urlState';
@@ -463,7 +463,8 @@ export default function FuturesPage() {
               future
             />
           ) : (
-            <Placeholder text={list ? 'Select a future' : 'Loading futures…'} />
+            // While the list is on its way, the pane it will fill, not a sentence.
+            list ? <Placeholder text="Select a future" /> : <EventPageSkeleton />
           )}
         </main>
       </div>

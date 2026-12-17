@@ -6,7 +6,7 @@ import {
   type TabCompetitionRow,
   type TabMapping,
 } from '../lib/db';
-import { Bone } from './Skeleton';
+import { TableSkeleton } from './Skeleton';
 
 /**
  * The TAB competition list, and which optic league each one feeds.
@@ -374,13 +374,7 @@ export function TabCompetitions({ canWrite }: { canWrite: boolean }) {
   }, [data, filter, sport, query]);
 
   if (state === 'loading') {
-    return (
-      <div className="space-y-2 p-4">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Bone key={i} className="h-8 w-full" />
-        ))}
-      </div>
-    );
+    return <TableSkeleton rows={14} lead="w-10" mid={2} nums={2} />;
   }
   if (state === 'error' || !data) {
     return (

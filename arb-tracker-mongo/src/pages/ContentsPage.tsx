@@ -83,8 +83,12 @@ const PAGES: Page[] = [
     gate: 'all',
     summary: 'One fixture: every market, the bets on it, and the box score. Opened by clicking a fixture on the board.',
     points: [
-      'Markets: each selection across the books, best price highlighted. Filter by Moneyline, Handicap, Totals, Specials or Outright, and switch between Pre-match and In-play.',
+      'Markets: each selection across the books, best price highlighted. Narrow by Moneyline, Handicap, Totals, Margin or Players, by period (1st Half, 1st Qtr and so on) or Specials, and switch between Pre-match and In-play.',
+      'A Line or Total opens on the main line and five either side; "Show all lines" on the market lists every line the books price, and "Show less" folds it back.',
+      'Winning Margin is the cut the books share (1-10 / 11+ in basketball). Each other cut a book sells is an Alt Winning Margin, named for the bracket it covers. A Tri Bet is one market per threshold.',
+      'In soccer, Players has the first, anytime and last goal scorer markets, with No Goalscorer at the top.',
       'The % row under a market is each book\'s margin on it. Hover a price to see how it has moved (admin accounts only).',
+      'Props (NBA, NFL, NBL, Euroleague): each player\'s lines across the books, with Swiftbet and Mybet beside them.',
       'Bets: the bets our brands have taken on this fixture.',
       'Stats (NBA and NFL): the box score, and under Bets the player bets beside the stat they need. A green row has beaten its line; a grey row is a player who did not take the field, so the bet should be void.',
       'Details: which brand events and ids this fixture is joined to.',
@@ -181,10 +185,11 @@ const PAGES: Page[] = [
     bets: true,
     summary: 'Bets whose price has shortened since the customer took it: the open ones, and the settled ones with where they ended up.',
     points: [
-      'Each row compares the price the customer took with the price we show on that selection now.',
-      'A firmer is a selection now shorter than the price taken: the market has moved the customer\'s way.',
-      'The time shown is how long until the event starts, since a firmer nine minutes from the start is a different problem from one three days out.',
-      'Pending lists the open firmers; Settled lists the bets that beat the closing price, with the margin against the blend fair at the close.',
+      'A firmer is a selection now shorter than the price the customer took: the market has moved the customer\'s way.',
+      'Pending: open bets that have firmed, with the price taken, our price on that selection now, and the move. "Include not firmed" shows every open bet that can be compared.',
+      'Settled: bets from the last 14 days that beat the closing price, with Pinnacle\'s and the blend\'s fair price at the close and "EM vs fair", the margin of the price taken against the blend fair, as a percent of stake with the dollars under it. Sorted by those dollars.',
+      'The Books column lists every book that prices the selection, best first.',
+      'An open bet is only listed when we have both our own current price and another book\'s on the same selection; the header says how many could not be compared.',
     ],
   },
   {
@@ -196,6 +201,7 @@ const PAGES: Page[] = [
     summary: 'Which of our brands\' competitions are joined to which league in the odds feed.',
     points: [
       'A work queue: each league is Mapped, ready to map automatically, needs Review, Unmatched or Suspect.',
+      'The TAB view joins TAB\'s competitions to leagues the same way, which is what lets TAB\'s prices appear on a game.',
       'A suggested match shows two separate reasons to believe it: how well the names agree, and how much of the squads the two competitions share.',
       'A bet that will not match, or a price that looks stale, usually traces back to a mapping here.',
     ],

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { TableSkeleton } from '../components/Skeleton';
 import { sportName } from '../lib/sportName';
 import { SignOut } from '../components/SignOut';
 import { AlertTriangle, Check, Link2, Link2Off, Loader2, Pencil, Plus, Search, Users } from 'lucide-react';
@@ -673,10 +674,9 @@ export default function MappingPage() {
       {view === 'tab' && <TabCompetitions canWrite={mappingWrite} />}
 
       {view === 'leagues' && state === 'loading' && (
-        <div className="flex flex-1 items-center justify-center gap-2 text-sm text-slate-500">
-          <Loader2 size={15} className="animate-spin" />
-          Reading squads from all three feeds…
-        </div>
+        // The table's own shape while the three feeds are read, as on every
+        // other list page, in place of a line of text in an empty pane.
+        <TableSkeleton rows={14} lead="w-10" mid={2} nums={2} />
       )}
 
       {view === 'leagues' && state === 'error' && (
