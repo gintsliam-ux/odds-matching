@@ -15,6 +15,11 @@ import { useCapabilities } from '../lib/capabilitiesContext';
  * and the router use (see RailLink in App.tsx and the guards in main.tsx), so
  * nobody is pointed at a page that will bounce them back to the board.
  *
+ * The same goes for what is said about each page: a line about something the
+ * account does not get (the price history, the Bets tab) is left out, and the
+ * "who can see it" chips and table are an admin's alone, since they name pages
+ * the other roles do not have.
+ *
  * When a page changes what it shows, change its entry here in the same commit.
  */
 
@@ -58,10 +63,16 @@ interface Page {
   /** Needs the mapping tables. */
   mapping?: boolean;
   summary: string;
-  points: string[];
-  /** Where a role that can open the page sees less of it than an admin. */
-  roleNote?: string;
+  points: Point[];
+  /** Said only to an account without the price history, about what it sees instead. */
+  noHistoryNote?: string;
+  /** Said only to a trading account. */
+  tradingNote?: string;
 }
+
+/** A line of a card; `needs` names what the account must have for it to apply. */
+type Need = 'history' | 'bets' | 'mapping';
+type Point = string | { text: string; needs: Need };
 
 const PAGES: Page[] = [
   {
@@ -78,13 +89,15 @@ const PAGES: Page[] = [
       'A Line or Total opens on the main line and five either side; "Show all lines" on the market lists every line the books price, and "Show less" folds it back.',
       'Winning Margin is the cut the books share (1-10 / 11+ in basketball). Each other cut a book sells is an Alt Winning Margin, named for the bracket it covers. A Tri Bet is one market per threshold.',
       'In soccer, Players has the first, anytime and last goal scorer markets, with No Goalscorer at the top.',
-      'The % row under a market is each book\'s margin on it. Hover a price to see how it has moved (admin accounts only).',
+      'The % row under a market is each book\'s margin on it.',
+      { text: 'Hover a price to see how it has moved.', needs: 'history' },
       'Props (NBA, NFL, NBL, Euroleague): each player\'s lines across the books, with Swiftbet and Mybet beside them.',
-      'Bets: the bets our brands have taken on this fixture.',
-      'Stats (NBA and NFL): the box score, and under Bets the player bets beside the stat they need. A green row has beaten its line; a grey row is a player who did not take the field, so the bet should be void.',
-      'Details: which brand events and ids this fixture is joined to.',
+      { text: 'Bets: the bets our brands have taken on this fixture.', needs: 'bets' },
+      'Stats (NBA and NFL): the box score.',
+      { text: 'Under Bets on the Stats tab, the player bets sit beside the stat they need. A green row has beaten its line; a grey row is a player who did not take the field, so the bet should be void.', needs: 'bets' },
+      { text: 'Details: which brand events and ids this fixture is joined to.', needs: 'mapping' },
     ],
-    roleNote: 'Trading and support see the same fixtures as an admin, with the current price only: no price history, so nothing shows on hover and there are no price-movement figures.',
+    noHistoryNote: 'Your account shows the current price only: nothing opens when you hover a price, and there are no price-movement figures.',
   },
   {
     title: 'Ticker',
@@ -99,6 +112,7 @@ const PAGES: Page[] = [
       'Player props (points, rebounds, touchdowns and so on) are priced against the other books too.',
       'The Books column lists every book that prices the bet, best first; the Books switch brings back a fixed column for each book.',
     ],
+    tradingNote: 'Your account opens on Overs, the bets taken at a bigger price than the market. Switch to All to see every bet.',
   },
   {
     title: 'Movers',
@@ -226,6 +240,12 @@ export default function ContentsPage() {
     return true;
   };
   const pages = PAGES.filter(allowed);
+  const admin = role === 'admin';
+  const has: Record<Need, boolean> = { history: caps.priceHistory, bets: caps.bets, mapping: caps.mapping };
+  const lines = (p: Page) =>
+    p.points.flatMap((pt) => (typeof pt === 'string' ? [pt] : has[pt.needs] ? [pt.text] : []));
+  const note = (p: Page) =>
+    [!caps.priceHistory && p.noHistoryNote, role === 'trading' && p.tradingNote].filter(Boolean).join(' ');
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface text-slate-200">
@@ -259,16 +279,17 @@ export default function ContentsPage() {
 
         <div className="mt-4 grid gap-4 xl:grid-cols-2">
           {pages.map((p) => (
-            <PageCard key={p.title} page={p} />
+            <PageCard key={p.title} page={p} points={lines(p)} note={note(p)} admin={admin} />
           ))}
         </div>
 
         {/*
           Who can see what, in one table. At the bottom and closed by default:
           the chips on each card answer it page by page, and this is the same
-          answer laid out for whoever wants all of it at once.
+          answer laid out for whoever wants all of it at once. Admin only: it
+          lists pages the other roles do not have.
         */}
-        <details className="group mt-5 max-w-2xl overflow-hidden rounded-xl border border-surface-border bg-white/[0.02]">
+        {admin && <details className="group mt-5 max-w-2xl overflow-hidden rounded-xl border border-surface-border bg-white/[0.02]">
           <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-slate-100 transition hover:bg-white/[0.03] [&::-webkit-details-marker]:hidden">
             <ChevronDown size={14} className="shrink-0 -rotate-90 text-slate-500 transition group-open:rotate-0" />
             Who can see each page
@@ -311,7 +332,7 @@ export default function ContentsPage() {
               Roles are set on the Users page. Trading and support see current prices only, with no price history.
             </p>
           </div>
-        </details>
+        </details>}
 
         <p className="mt-5 max-w-3xl text-xs leading-relaxed text-slate-500">
           Terms: a book&apos;s % on a market is its margin, the amount its prices add up to over 100. Implied
@@ -323,7 +344,7 @@ export default function ContentsPage() {
   );
 }
 
-function PageCard({ page }: { page: Page }) {
+function PageCard({ page, points, note, admin }: { page: Page; points: string[]; note: string; admin: boolean }) {
   const Icon = page.icon;
   return (
     <section
@@ -341,13 +362,13 @@ function PageCard({ page }: { page: Page }) {
       </div>
 
       <ul className="mt-3 flex-1 list-disc space-y-1.5 pl-5 text-sm text-slate-300 marker:text-slate-600">
-        {page.points.map((t) => (
+        {points.map((t) => (
           <li key={t}>{t}</li>
         ))}
       </ul>
 
-      {/* Who can open it: lit for a role that can, dimmed for one that cannot. */}
-      <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[11px]">
+      {/* Who can open it: lit for a role that can, dimmed for one that cannot. An admin's view only. */}
+      {admin && <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[11px]">
         <span className="mr-0.5 text-slate-500">Who can see it</span>
         {ROLES.map((r) => {
           const on = GATE_ROLES[page.gate].includes(r);
@@ -363,8 +384,8 @@ function PageCard({ page }: { page: Page }) {
             </span>
           );
         })}
-      </div>
-      {page.roleNote && <p className="mt-1.5 text-xs text-slate-500">{page.roleNote}</p>}
+      </div>}
+      {note && <p className="mt-3 text-xs text-slate-500">{note}</p>}
 
       {page.path && (
         <div className="mt-4">
