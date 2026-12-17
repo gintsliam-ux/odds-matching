@@ -255,7 +255,7 @@ const ROUTES = {
    * the next one is built.
    */
   'GET /api/arbs': (url) => {
-    const hours = [6, 12, 24, 48].includes(Number(url.searchParams.get('hours'))) ? Number(url.searchParams.get('hours')) : 12;
+    const hours = [6, 12, 24, 48, 168].includes(Number(url.searchParams.get('hours'))) ? Number(url.searchParams.get('hours')) : 48;
     return cached(`arbs:${hours}`, 120_000, () => arbTracker({ hours }), { maxStaleMs: 15 * 60_000 });
   },
 

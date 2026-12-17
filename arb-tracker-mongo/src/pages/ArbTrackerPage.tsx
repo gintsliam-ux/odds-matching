@@ -31,7 +31,10 @@ const KINDS = [
   { key: 'market', label: 'Markets' },
   { key: 'prop', label: 'Props' },
 ];
-const HOURS = [6, 12, 24, 48];
+// 168 is the whole week ahead: everything on the board.
+const HOURS = [6, 12, 24, 48, 168];
+/* How many other books must price the selection for it to count. */
+const MIN_BOOKS = [1, 2, 3];
 /* Percent our price is over the next best. */
 const EDGES = [0, 1, 2, 5, 10];
 /* The long alternate lines are where the gaps are widest and matter least. */
@@ -181,8 +184,9 @@ export function ArbTrackerPage() {
   const [brand, setBrand] = useParam('brand', 'all');
   const [kind, setKind] = useParam('kind', 'all');
   const [sport, setSport] = useParam('sport', 'all');
-  const [hours, setHours] = useNumParam('hours', 12);
-  const [minEdge, setMinEdge] = useNumParam('edge', 1);
+  const [hours, setHours] = useNumParam('hours', 48);
+  const [minEdge, setMinEdge] = useNumParam('edge', 0);
+  const [minBooks, setMinBooks] = useNumParam('books', 1);
   const [maxPrice, setMaxPrice] = useNumParam('max', 0);
 
   const [data, setData] = useState<ArbTracker | null>(null);
@@ -223,11 +227,11 @@ export function ArbTrackerPage() {
   const sports = useMemo(() => Array.from(new Set(scoped.map((r) => r.sport))).sort(), [scoped]);
 
   const visible = useMemo(() => {
-    let rows = scoped.filter((r) => r.edge >= minEdge);
+    let rows = scoped.filter((r) => r.edge >= minEdge && r.books >= minBooks);
     if (sport !== 'all') rows = rows.filter((r) => r.sport === sport);
     if (maxPrice > 0) rows = rows.filter((r) => r.price <= maxPrice);
     return rows;
-  }, [scoped, sport, minEdge, maxPrice]);
+  }, [scoped, sport, minEdge, maxPrice, minBooks]);
 
   const count = (b: string) => (data?.rows ?? []).filter((r) => (b === 'all' || r.brand === b) && (kind === 'all' || r.kind === kind)).length;
 
@@ -277,9 +281,14 @@ export function ArbTrackerPage() {
             <button key={p.key} type="button" onClick={() => setMaxPrice(p.key)} className={chip(maxPrice === p.key)}>{p.label}</button>
           ))}
           <span className="mx-1 h-4 w-px bg-surface-border" />
+          <span className="text-xs text-slate-600" title="Other books pricing the same selection">books ≥</span>
+          {MIN_BOOKS.map((v) => (
+            <button key={v} type="button" onClick={() => setMinBooks(v)} className={chip(minBooks === v)}>{v}</button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-surface-border" />
           <span className="text-xs text-slate-600">starting within</span>
           {HOURS.map((h) => (
-            <button key={h} type="button" onClick={() => setHours(h)} className={chip(hours === h)}>{h}h</button>
+            <button key={h} type="button" onClick={() => setHours(h)} className={chip(hours === h)}>{h === 168 ? '7d' : `${h}h`}</button>
           ))}
           <span className="mx-1 h-4 w-px bg-surface-border" />
           {/* Its own arrow, with room either side of it: the browser's sat
@@ -331,7 +340,7 @@ export function ArbTrackerPage() {
                 </tr>
               </thead>
               <tbody>
-                {visible.slice(0, 600).map((r) => (
+                {visible.map((r) => (
                   <Row key={`${r.fixtureId}|${r.brand}|${r.kind}|${r.marketId ?? r.market}|${r.selection}|${r.line ?? ''}`} r={r} />
                 ))}
               </tbody>

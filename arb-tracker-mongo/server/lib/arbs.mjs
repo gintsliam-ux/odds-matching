@@ -25,7 +25,7 @@ import { propsForFixture } from './props.mjs';
 const OURS = ['swiftbet', 'mybet'];
 const EXCHANGE = new Set(['betfair', 'betfair_lay']);
 const FRESH_MS = 60 * 60_000;
-const BRAND_POOL = 10;
+const BRAND_POOL = 16;
 const PROP_POOL = 3;
 /** Past this the two prices are not the same bet; a mismatch, not an over. */
 const MAX_EDGE = 150;
@@ -76,7 +76,9 @@ async function localBest(ids) {
 
 const edgeOf = (ours, best) => Math.round((ours / best - 1) * 10000) / 100;
 
-export async function arbTracker({ hours = 24, minBooks = 2 } = {}) {
+// One other book is enough to be compared against: the page narrows to two
+// or three with its own toggle, so nothing is held back here.
+export async function arbTracker({ hours = 48, minBooks = 1 } = {}) {
   const empty = { generatedAt: new Date().toISOString(), hours, minBooks, counts: { fixtures: 0, mapped: 0, rows: 0 }, rows: [] };
   if (!betsConfigured) return empty;
   const now = Date.now();
