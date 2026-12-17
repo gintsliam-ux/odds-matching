@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Scale } from 'lucide-react';
+import { ChevronDown, Loader2, Scale } from 'lucide-react';
 import { RowsSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
 import { BookmakerLogo } from '../components/BookmakerLogo';
@@ -261,6 +261,19 @@ export function ArbTrackerPage() {
     return rows;
   }, [scoped, sport, minEdge, maxPrice, minBooks]);
 
+  // The foot of the list: scrolled into view, it draws the next hundred.
+  const foot = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = foot.current;
+    if (!el || visible.length <= shown) return;
+    const io = new IntersectionObserver(
+      (entries) => { if (entries.some((e) => e.isIntersecting)) setShown((n) => n + PAGE); },
+      { rootMargin: '400px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible.length, shown]);
+
   // A change of filter starts the list from the top again.
   useEffect(() => { setShown(PAGE); }, [brand, kind, sport, hours, minEdge, maxPrice, minBooks]);
 
@@ -337,7 +350,6 @@ export function ArbTrackerPage() {
             <ChevronDown size={13} className="pointer-events-none absolute right-2.5 text-slate-500" />
           </span>
           <span className="ml-auto text-xs text-slate-600">
-            {partial && <span className="mr-3 text-amber-300/80">next {QUICK_HOURS}h shown · loading the full window…</span>}
             {Math.min(shown, visible.length)} of {visible.length} shown
           </span>
         </div>
@@ -353,7 +365,12 @@ export function ArbTrackerPage() {
 
       {data && (
         <div className="min-h-0 flex-1 overflow-auto">
-          {visible.length === 0 ? (
+          {visible.length === 0 && partial ? (
+            <div className="flex h-full items-center justify-center gap-2 px-6 text-xs text-slate-500">
+              <Loader2 size={14} className="animate-spin text-slate-400" />
+              Nothing in the next {QUICK_HOURS} hours. Loading events further out…
+            </div>
+          ) : visible.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
               <p className="text-sm text-slate-400">Neither book is over the market on anything here.</p>
               <p className="max-w-md text-xs text-slate-600">Try a lower threshold, a longer window or any price.</p>
@@ -380,15 +397,18 @@ export function ArbTrackerPage() {
                 ))}
               </tbody>
             </table>
-            {visible.length > shown && (
-              <div className="flex justify-center px-3 py-4">
-                <button
-                  type="button"
-                  onClick={() => setShown((n) => n + PAGE)}
-                  className="rounded-md border border-surface-border bg-surface px-4 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-slate-100"
-                >
-                  Load more ({visible.length - shown} left)
-                </button>
+            {/*
+              The foot of the list says what is still to come. More rows are
+              drawn as it scrolls into view — nothing to press — and while the
+              whole window is still being worked out it says so here, where
+              the rows will arrive, with a spinner.
+            */}
+            {(visible.length > shown || partial) && (
+              <div ref={foot} className="flex items-center justify-center gap-2 px-3 py-5 text-xs text-slate-500">
+                <Loader2 size={14} className="animate-spin text-slate-400" />
+                {visible.length > shown
+                  ? `Loading more… ${visible.length - shown} to go`
+                  : `Loading events more than ${QUICK_HOURS} hours away…`}
               </div>
             )}
             </>
