@@ -3,11 +3,12 @@ import { RowsSkeleton } from '../components/Skeleton';
 import { useFlagParam, useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
-import { TrendingDown } from 'lucide-react';
+import { ChevronDown, TrendingDown } from 'lucide-react';
 import { fetchMovers, type Mover, type Movers } from '../lib/db';
 import { BookmakerLogo } from '../components/BookmakerLogo';
 import { brandById } from '../lib/markets';
 import { eventSlug } from '../lib/routing';
+import { marketLabel } from '../lib/marketLabel';
 
 /** The brand record the logo wants, or just the id when we do not know it. */
 function Book({ id, size = 14 }: { id: string; size?: number }) {
@@ -56,101 +57,103 @@ function startsIn(iso: string): string {
   return `${Math.floor(m / 1440)}d`;
 }
 
-function Row({ m }: { m: Mover }) {
-  const [open, setOpen] = useState(false);
+const px = (v: number | null) => (v == null ? '–' : v.toFixed(2));
 
+/** A move's colour: red where the price came in, green where it went out, grey where it barely moved. */
+const moveTone = (v: number | null) =>
+  v == null ? 'text-slate-600' : Math.abs(v) < 0.5 ? 'text-slate-500' : v < 0 ? 'text-rose-300' : 'text-emerald-300';
+
+/**
+ * Every book on a mover, on its own line under the row: the price, where it
+ * was, how far that book itself moved and how old the price is. Best price
+ * first. Laid out as the arb tracker lays out a row's books.
+ */
+function BooksLine({ m }: { m: Mover }) {
+  const books = [...m.books].sort((a, b) => b.price - a.price);
   return (
-    <div
-      className={`border-t border-surface-border px-3 py-2.5 ${
-        m.lagging ? 'bg-emerald-500/[0.04]' : ''
-      }`}
-    >
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {/* The move, first, because it is the subject. */}
-        {/* Every row shortened — see the note in movers.mjs. */}
-        <span className="flex shrink-0 items-center gap-1 text-sm font-semibold tabular-nums text-rose-300">
-          <TrendingDown size={14} />
-          {probText(m.movePct)}
-        </span>
-        <span className="shrink-0 text-xs tabular-nums text-slate-500">
-          {m.then} <span className="text-slate-600">→</span>{' '}
-          <span className="text-slate-300">{m.now}</span>
-        </span>
-
-        <Link
-          to={`/event/${eventSlug(m.name)}/${encodeURIComponent(m.fixtureId)}`}
-          className="min-w-0 truncate text-sm text-slate-200 hover:text-emerald-300"
-        >
-          {m.name}
-        </Link>
-        <span className="truncate text-xs text-slate-500">
-          {m.sport}
-          {m.league ? ` · ${m.league}` : ''} · {startsIn(m.startsAt)}
-        </span>
-
-        <span className="ml-auto flex shrink-0 items-center gap-2">
-          {m.market === 'moneyline_3way' && (
-            <span className="rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-slate-500">3-way</span>
-          )}
-          <span className="text-xs text-slate-400">{m.selection}</span>
-        </span>
-      </div>
-
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        {/* The price still on the table, and how it compares both ways. */}
-        <span className="flex items-center gap-1.5">
-          <Book id={m.best.book} />
-          <span className="font-semibold tabular-nums text-slate-100">{m.best.price}</span>
-          <span className="text-slate-600">best</span>
-        </span>
-        <span className="tabular-nums text-slate-500">
-          {probText(m.bestVsNowPct)} <span className="text-slate-600">vs market now</span>
-        </span>
-        <span className="tabular-nums text-slate-500">
-          {probText(m.bestVsThenPct)} <span className="text-slate-600">vs before</span>
-        </span>
-        {m.best.movePct != null && (
-          <span className="tabular-nums text-slate-500">
-            {probText(m.best.movePct)} <span className="text-slate-600">its own move</span>
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="ml-auto text-xs text-slate-500 hover:text-slate-300"
-        >
-          {open ? 'hide' : `all ${m.books.length} books`}
-        </button>
-      </div>
-
-      {open && (
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 rounded border border-surface-border bg-surface/60 p-2">
-          {m.books.map((b) => (
-            <span key={b.book} className="flex items-center gap-1.5 text-xs">
+    <tr className="border-b border-surface-border/50 bg-white/[0.02]">
+      <td />
+      <td colSpan={9} className="px-3 pb-2.5 pt-1">
+        <span className="flex flex-wrap items-center gap-1.5">
+          {books.map((b) => (
+            <span
+              key={b.book}
+              title={`${b.then != null ? `from ${px(b.then)}, ` : ''}price ${b.ageMins}m old`}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 ${
+                b.book === m.best.book ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-surface-border bg-surface'
+              }`}
+            >
               <Book id={b.book} size={13} />
-              <span className="tabular-nums text-slate-200">{b.price}</span>
-              {b.then != null && <span className="tabular-nums text-slate-600">from {b.then}</span>}
-              <span
-                className={`tabular-nums ${
-                  b.movePct == null
-                    ? 'text-slate-600'
-                    : Math.abs(b.movePct) < 0.5
-                      ? 'text-slate-500'
-                      : b.movePct < 0
-                        ? 'text-rose-300/80'
-                        : 'text-emerald-300/80'
-                }`}
-              >
-                {probText(b.movePct)}
-              </span>
-              <span className="text-slate-600">{b.ageMins}m</span>
+              <span className="text-xs tabular-nums text-slate-200">{px(b.price)}</span>
+              {b.then != null && <span className="text-[11px] tabular-nums text-slate-600">from {px(b.then)}</span>}
+              <span className={`text-[11px] tabular-nums ${moveTone(b.movePct)}`}>{probText(b.movePct)}</span>
+              <span className="text-[11px] tabular-nums text-slate-600">{b.ageMins}m</span>
             </span>
           ))}
-        </div>
-      )}
-    </div>
+        </span>
+      </td>
+    </tr>
   );
 }
+
+function Row({ m }: { m: Mover }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <tr className={`border-b border-surface-border/50 hover:bg-white/[0.03] ${m.lagging ? 'bg-emerald-500/[0.04]' : ''}`}>
+        <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500">{startsIn(m.startsAt)}</td>
+        <td className="max-w-[18rem] px-3 py-1.5">
+          <Link
+            to={`/event/${eventSlug(m.name)}/${encodeURIComponent(m.fixtureId)}`}
+            className="block truncate text-sm text-slate-200 hover:text-white"
+            title={m.name}
+          >
+            {m.name}
+          </Link>
+          <span className="block truncate text-[11px] text-slate-600">{[m.sport, m.league].filter(Boolean).join(' · ')}</span>
+        </td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">{marketLabel(m.market)}</td>
+        <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={m.selection}>
+          {m.selection}
+          {m.lagging && (
+            <span className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300">
+              not followed
+            </span>
+          )}
+        </td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-500">
+          {px(m.then)} <span className="text-slate-600">→</span> <span className="text-sm text-slate-200">{px(m.now)}</span>
+        </td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm font-semibold tabular-nums text-rose-300">{probText(m.movePct)}</td>
+        <td className="whitespace-nowrap px-3 py-1.5">
+          <span className="flex items-center justify-end gap-2">
+            <Book id={m.best.book} />
+            <b className="w-12 text-right text-sm tabular-nums text-slate-100">{px(m.best.price)}</b>
+          </span>
+        </td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums text-slate-500">{probText(m.bestVsNowPct)}</td>
+        <td className={`whitespace-nowrap px-3 py-1.5 text-right text-xs tabular-nums ${m.lagging ? 'font-semibold text-emerald-300' : 'text-slate-500'}`}>
+          {probText(m.bestVsThenPct)}
+        </td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-right">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            title={open ? 'Hide the books' : 'Show every book and how far each has moved'}
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs tabular-nums transition hover:bg-white/5 hover:text-slate-200 ${open ? 'bg-white/10 text-slate-100' : 'text-slate-500'}`}
+          >
+            {m.books.length}
+            <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+          </button>
+        </td>
+      </tr>
+      {open && <BooksLine m={m} />}
+    </>
+  );
+}
+
+const TH = 'sticky top-0 z-10 bg-surface px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-slate-500';
 
 export function MoversPage() {
   const [data, setData] = useState<Movers | null>(null);
@@ -295,18 +298,21 @@ export function MoversPage() {
           >
             Not followed only
           </button>
-          <select
-            value={sport}
-            onChange={(e) => setSport(e.target.value)}
-            className="rounded-md border border-surface-border bg-surface px-2 py-1 text-xs text-slate-300 outline-none"
-          >
-            <option value="all">All sports</option>
-            {sports.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          <span className="relative inline-flex items-center">
+            <select
+              value={sport}
+              onChange={(e) => setSport(e.target.value)}
+              aria-label="Sport"
+              className="cursor-pointer appearance-none rounded-md border border-surface-border bg-surface py-1.5 pl-3 pr-8 text-xs text-slate-300 outline-none transition hover:border-slate-600 focus:border-emerald-500/60"
+            >
+              <option value="all" className="bg-surface-raised text-slate-100">All sports</option>
+              {sports.map((s) => (
+                <option key={s} value={s} className="bg-surface-raised text-slate-100">{s}</option>
+              ))}
+            </select>
+            <ChevronDown size={13} className="pointer-events-none absolute right-2.5 text-slate-500" />
+          </span>
           <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
         </div>
       </header>
@@ -320,7 +326,7 @@ export function MoversPage() {
       )}
 
       {state === 'ready' && (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-auto">
           {visible.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
               <p className="text-sm text-slate-400">Nothing has moved that far.</p>
@@ -331,7 +337,25 @@ export function MoversPage() {
               </p>
             </div>
           ) : (
-            visible.map((m) => <Row key={`${m.fixtureId}|${m.market}|${m.selection}`} m={m} />)
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-surface-border">
+                  <th className={TH}>Starts</th>
+                  <th className={TH}>Event</th>
+                  <th className={TH}>Market</th>
+                  <th className={TH}>Selection</th>
+                  <th className={`${TH} text-right`} title="The middle price across the books, before and now">Before → now</th>
+                  <th className={`${TH} text-right`} title="Change in implied probability: (1/before − 1/now) × 100">Move</th>
+                  <th className={`${TH} text-right`}>Best now</th>
+                  <th className={`${TH} text-right`} title="Probability the best price gives away against the market now">vs now</th>
+                  <th className={`${TH} text-right`} title="And against where the market sat before the move: the number that says a book has not followed">vs before</th>
+                  <th className={`${TH} text-right`}>Books</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((m) => <Row key={`${m.fixtureId}|${m.market}|${m.selection}`} m={m} />)}
+              </tbody>
+            </table>
           )}
         </div>
       )}
