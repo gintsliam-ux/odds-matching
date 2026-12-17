@@ -637,6 +637,9 @@ function MarketRows({
         >
           <span className="sticky left-0 inline-flex items-baseline gap-2 px-3 py-1.5 text-xs font-semibold text-slate-300">
             {group.label}
+            {group.sublabel && (
+              <span className="text-[11px] font-normal text-slate-500">{group.sublabel}</span>
+            )}
             {/*
               `?debug=markets` prints what the rows behind this market looked
               like. A market reported as showing one outcome could not be

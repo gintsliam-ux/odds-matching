@@ -353,6 +353,8 @@ export interface SelectionRow {
 export interface MarketGroup {
   key: string;
   label: string;
+  /** A quieter second part of the name: an alt margin's bracket. */
+  sublabel?: string;
   /** Ladder shape — also what the Markets sub-tabs bucket on. */
   kind: MarketKind;
   selections: SelectionRow[];
@@ -1184,6 +1186,12 @@ function marginBand(selection: string): { team: string; lo: number; hi: number; 
   return { team: m[1].trim(), lo, hi, label: `${m[2]}${m[4] ? '+' : m[3] ? `-${m[3]}` : ''}` };
 }
 
+// The cut the books share, by sport: 1-10 / 11+ in basketball, 1-12 / 13+ in
+// the football codes, single goals to 4+ in soccer. Named by a ladder's first
+// two bands; where a game has none of them the main is the ladder most books
+// are on.
+const MAIN_MARGINS = ['1-10, 11+', '1-12, 13+', '1, 2'];
+
 /**
  * What a ladder is called: the bracket it runs over, and how it is cut.
  *
@@ -1195,6 +1203,8 @@ function marginBand(selection: string): { team: string; lo: number; hi: number; 
  */
 function bracketName(bands: { lo: number; hi: number; label: string }[]): string | null {
   if (!bands.length || bands[0].lo !== 1) return null;
+  // Three bands or fewer say it all themselves: "1-10, 11+".
+  if (bands.length <= 3) return bands.map((b) => b.label).join(', ');
   const last = bands[bands.length - 1];
   const end = last.hi === Infinity ? last.lo : last.hi;
   const closed = bands.filter((b) => b.hi !== Infinity);
@@ -1227,7 +1237,7 @@ function bracketName(bands: { lo: number; hi: number; label: string }[]): string
  * it has. Rows that parse as no band stay with the first ladder rather than
  * vanish.
  */
-function marginLadders(rows: OddsRow[]): { key: string; name: string | null; more: boolean; rows: OddsRow[] }[] {
+function marginLadders(rows: OddsRow[]): { key: string; bands: string; rows: OddsRow[] }[] {
   type Band = NonNullable<ReturnType<typeof marginBand>>;
   const byBookSide = new Map<string, { row: OddsRow; band: Band }[]>();
   const loose: OddsRow[] = [];
@@ -1287,12 +1297,11 @@ function marginLadders(rows: OddsRow[]): { key: string; name: string | null; mor
     .sort((a, b) => a[1].first - b[1].first || a[0].localeCompare(b[0], undefined, { numeric: true }))
     .map(([key, l]) => ({
       key,
-      name: bracketName(l.bands),
-      more: l.len > 2,
+      bands: bracketName(l.bands) ?? key,
       rows: [
         ...l.rows,
         // The draw, from each book that is on this ladder.
-        ...loose.filter((r) => /^(draw|tie)$/i.test((r.selection ?? '').trim()) && l.books.has(r.sportsbook)),
+        ...loose.filter((r) => /^(draw|tie)$/i.test((r.selection ?? '').trim()) && [...l.rows].some((x) => x.sportsbook === r.sportsbook && x.market_id === r.market_id)),
       ],
     }));
   if (out.length) {
@@ -1364,24 +1373,35 @@ export function buildMarkets(
             }
           : r,
       );
-      // One market per ladder — see marginLadders — each named for its
-      // bracket. The plain Winning Margin is named that way even when it is
-      // the only ladder, so the market reads the same from game to game; the
-      // other margin markets (5-Way and so on) keep their own names alone.
+      /*
+       * One market per ladder (see marginLadders): the sport's main margin
+       * first, as "Winning Margin", then every other cut a book sells as "Alt
+       * Winning Margin", each with the bracket it runs over beside the name.
+       *
+       * The main one is the cut the books share. In basketball that is 1-10 /
+       * 11+, which the feed serves as its own market ("Winning Margin 5-Way")
+       * — so the full-game 5-Way's rows are read here with the rest, and
+       * Fanatics' copy of it inside the fine market lands on the same rows.
+       */
+      if (def.id === 'winning_margin_5way' && defs.some((d) => d.id === 'winning_margin')) return [];
+      if (def.id === 'winning_margin') all = [...all, ...rows.filter((r) => r.market_id === 'winning_margin_5way')];
       const ladders = marginLadders(all);
-      if (ladders.length === 1 && /Winning Margin$/.test(def.label) && ladders[0].name) {
-        return [{ def, marketRows: all, key: def.id, label: `${def.label} ${ladders[0].name}` }];
-      }
-      if (ladders.length > 1) {
-        return ladders.map((l) => ({
+      if (ladders.length) {
+        const books = (l: (typeof ladders)[number]) => new Set(l.rows.map((r) => r.sportsbook)).size;
+        const main =
+          MAIN_MARGINS.map((k) => ladders.find((l) => l.key === k)).find(Boolean) ??
+          [...ladders].sort((a, b) => books(b) - books(a))[0];
+        const base = def.label.replace(/ — 5-Way$/, '');
+        return [main, ...ladders.filter((l) => l !== main)].map((l) => ({
           def,
           marketRows: l.rows,
-          key: `${def.id}:${l.key}`,
-          label: l.name ? `${def.label} ${l.name}` : `${def.label} — ${l.key}${l.more ? ', …' : ''}`,
+          key: l === main ? def.id : `${def.id}:${l.key}`,
+          label: l === main ? base : base.replace(/Winning Margin$/, 'Alt Winning Margin'),
+          sublabel: l.bands as string | undefined,
         }));
       }
     }
-    if (def.id !== 'tri_bet') return [{ def, marketRows: all, key: def.id, label: def.label }];
+    if (def.id !== 'tri_bet') return [{ def, marketRows: all, key: def.id, label: def.label, sublabel: undefined as string | undefined }];
     const band = (r: OddsRow) => Math.floor(r.line ?? 0);
     return [...new Set(all.map(band))]
       .sort((a, b) => a - b)
@@ -1390,9 +1410,10 @@ export function buildMarkets(
         marketRows: all.filter((r) => band(r) === n),
         key: `tri_bet_${n}`,
         label: n > 0 ? `Tri Bet — 1-${n}` : def.label,
+        sublabel: undefined as string | undefined,
       }));
   });
-  for (const { def, marketRows, key, label } of jobs) {
+  for (const { def, marketRows, key, label, sublabel } of jobs) {
     if (marketRows.length === 0) continue;
 
     // A 3-way market with only one book is noise when the 2-way moneyline is
@@ -1600,6 +1621,7 @@ export function buildMarkets(
     groups.push({
       key,
       label: label.replace('{home}', home).replace('{away}', away),
+      sublabel,
       kind: def.kind,
       selections,
       diag: {
