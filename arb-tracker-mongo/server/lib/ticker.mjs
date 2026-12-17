@@ -2025,8 +2025,18 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
           break;
         }
         const fixtureId = queue.shift();
-        const sport = fixtures.get(fixtureId)?.sport;
-        if (!sport) continue;
+        /*
+         * Not skipped for want of a sport. The surface looks a fixture up by
+         * its id alone, and has done since /fixture-odds replaced the
+         * per-sport pivot; the sport is passed for nothing. But a fixture with
+         * none on its record was still passed over here, silently, and it is
+         * most of them: a game more than a few days old is off the board, so
+         * the board-shaped record this map is built from in production has no
+         * sport to give. 1,236 fixtures were "priced" for the settled view and
+         * 591 of 5,288 bets got a close, where a direct read of the same data
+         * judges 2,450. Counted as fetched, never asked for.
+         */
+        const sport = fixtures.get(fixtureId)?.sport ?? null;
         /*
          * `currentOnly` drops the ladder AND the settled prices, which is right
          * for the ticker and useless for a closing price: the cheap shape has
