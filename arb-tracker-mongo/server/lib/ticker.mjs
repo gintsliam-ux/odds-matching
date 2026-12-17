@@ -2208,6 +2208,14 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         if (hits.length) break;
       }
       if (!hits.length) continue;
+      // What the bet was matched to, for a caller that wants the same
+      // selection from another source (the pending page's own-book price).
+      b.matched = {
+        marketId: hits[0].market_id ?? null,
+        line: hits[0].line ?? null,
+        outcomeNo: hits[0].outcome_no ?? null,
+        norm: hits[0].normalized_selection ?? null,
+      };
       const best = new Map();
       for (const r of hits) {
         const p = num(r[priceField]);
@@ -2459,7 +2467,7 @@ export async function betTicker(filters = {}) {
  * Separate from the query so a bet that arrives PUSHED goes through exactly the
  * same enrichment as one that arrives in the batch — see tickerStream.mjs.
  */
-export async function enrich(bets, timings, { closing = false } = {}) {
+export async function enrich(bets, timings, { closing = false, keepMatch = false } = {}) {
   if (!bets.length) return { bets: [], pricesError: null };
 
   const { byEventId, fixtures } = await timed(timings, 'fixtures', () => fixturesFor(bets, timings));
@@ -2496,7 +2504,8 @@ export async function enrich(bets, timings, { closing = false } = {}) {
   ]);
 
   return {
-    bets: bets.map(({ leadSegment, ...b }) => ({ ...b, prices: b.prices ?? null, tags: b.tags ?? [] })),
+    // `matched` is working state for pending.mjs, which asks for it kept.
+    bets: bets.map(({ leadSegment, matched, ...b }) => ({ ...b, ...(keepMatch && matched ? { matched } : {}), prices: b.prices ?? null, tags: b.tags ?? [] })),
     pricesError,
   };
 }

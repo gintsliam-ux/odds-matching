@@ -30,8 +30,10 @@
  */
 
 import { betsConfigured, betsDb } from './betsMongo.mjs';
+import { coll } from './mongo.mjs';
+import { brandOddsFor } from './brandOdds.mjs';
 import {
-  classifyLeadSegments, enrich, mapMulti, mapSwift, pickByName, SPORT_SINGLE,
+  classifyLeadSegments, enrich, mapMulti, mapSwift, pickByName, sameLine, SPORT_SINGLE,
 } from './ticker.mjs';
 
 /**
@@ -599,6 +601,80 @@ export async function settledBets() {
  * own field name is mapped onto that rather than teaching `pickByName` about
  * two more shapes.
  */
+/**
+ * Our own price for a bet, off the same rows the event page draws.
+ *
+ * The name match below was the only way this was found, and it found very
+ * little: of 131 open bets, 8 reached the page. A team's name is in most of an
+ * event's markets, so "Hull City" in a win-draw-win answered with ten prices
+ * and was dropped as undecidable; and mybet's `mybet_events` has had no prices
+ * in it at all for most events.
+ *
+ * But the bet has already been placed by then. enrich matched it to a market,
+ * a line and an outcome to find the other books' prices, and the event page's
+ * brand reader (brandOddsFor) files Swiftbet's and Mybet's own prices under
+ * those same market ids. So our price is the brand's row at the bet's own
+ * market, line and outcome: no names involved.
+ *
+ * A prop is simpler still: the prop collectors store the brands beside the
+ * books, so our price is already among the bet's `prices`.
+ */
+async function ourPricesFromGrid(bets) {
+  const ownOf = (b) => (b.brand === 'swiftbet' ? 'swiftbet' : 'mybet');
+  const wanted = new Map();
+  for (const b of bets) {
+    const own = ownOf(b);
+    const inPrices = Number(b.prices?.[own]);
+    if (inPrices > 1) {
+      b.ourNow = inPrices;
+      b.ourOpen = null;
+      b.ourAt = null;
+      b.ourSuspended = false;
+      b.ourBook = own;
+      continue;
+    }
+    if (!b.fixtureId || !b.matched?.marketId) continue;
+    (wanted.get(b.fixtureId) ?? wanted.set(b.fixtureId, []).get(b.fixtureId)).push(b);
+  }
+  if (!wanted.size) return;
+  const ids = [...wanted.keys()];
+  const fixtures = await (await coll('fixtures'))
+    .find({ fixture_id: { $in: ids } })
+    .project({ _id: 0, fixture_id: 1, home_team: 1, away_team: 1, sport: 1 })
+    .toArray();
+  const sides = new Map(fixtures.map((f) => [f.fixture_id, f]));
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(8, ids.length) }, async () => {
+    while (i < ids.length) {
+      const id = ids[i++];
+      const f = sides.get(id);
+      if (!f) continue;
+      const rows = await brandOddsFor(id, { home: f.home_team, away: f.away_team, sport: f.sport }).catch(() => []);
+      for (const b of wanted.get(id)) {
+        const own = ownOf(b);
+        const m = b.matched;
+        const same = rows.filter((r) => {
+          if (r.sportsbook !== own || r.market_id !== m.marketId || !(Number(r.current_price) > 1)) return false;
+          if (r.outcome_no != null && m.outcomeNo != null) {
+            if (r.outcome_no !== m.outcomeNo) return false;
+            // Both without a line (a head to head), or the same number.
+            return m.line == null ? r.line == null : sameLine(r.line, m.line);
+          }
+          return Boolean(r.normalized_selection) && r.normalized_selection === m.norm;
+        });
+        // A price that can be taken before one that cannot.
+        const one = same.find((r) => r.status !== 'suspended' && r.status !== 'closed') ?? same[0];
+        if (!one) continue;
+        b.ourNow = Number(one.current_price);
+        b.ourOpen = Number(one.open_price) > 1 ? Number(one.open_price) : null;
+        b.ourAt = one.current_at ?? null;
+        b.ourSuspended = one.status === 'suspended' || one.status === 'closed';
+        b.ourBook = own;
+      }
+    }
+  }));
+}
+
 async function ourPrices(db, bets) {
   const swiftIds = [];
   const multiIds = [];
@@ -757,8 +833,11 @@ export async function pendingBets() {
    * out, so this cannot be moved after it — see the ticker's own call site.
    */
   await classifyLeadSegments(all).catch(() => {});
-  const { bets: enriched, pricesError } = await enrich(all);
-  await ourPrices(db, enriched);
+  const { bets: enriched, pricesError } = await enrich(all, undefined, { keepMatch: true });
+  await ourPricesFromGrid(enriched).catch(() => {});
+  // The name match is the fallback, for a bet the grid's reader did not place.
+  await ourPrices(db, enriched.filter((b) => b.ourNow == null));
+  for (const b of enriched) delete b.matched;
 
   for (const b of enriched) {
     b.movePct = movePct(b.price, b.ourNow);
