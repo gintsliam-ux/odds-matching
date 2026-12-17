@@ -662,9 +662,9 @@ export default function PendingBetsPage() {
                 </tr>
                 {bookLine.length > 0 && (
                   <tr className={`border-b border-surface-border/50 ${tint}`}>
-                    <td colSpan={5} />
-                    <td colSpan={8} className="px-2 pb-2 pt-0">
-                      <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    {/* Right-aligned, under the price taken and ours. */}
+                    <td colSpan={13} className="px-2 pb-2 pt-0">
+                      <span className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
                         {bookLine.map(([id, p]) => {
                           const info = brandById(id);
                           const isBest = p === top && id !== 'betfair' && id !== 'betfair_lay';

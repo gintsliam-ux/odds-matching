@@ -1328,9 +1328,11 @@ export default function TickerPage() {
                   </tr>
                   {bookLine.length > 0 && (
                     <tr className={`border-b border-surface-border/40 ${tint}`}>
-                      <td colSpan={4} />
-                      <td colSpan={6} className="px-2 pb-2 pt-0">
-                        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      {/* Right-aligned, so the books' prices sit directly
+                          under the bet's own price and the two fairs: the
+                          numbers being compared are in one place. */}
+                      <td colSpan={10} className="px-2 pb-2 pt-0">
+                        <span className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
                           {bookLine.map(([id, p]) => {
                             const info = brandById(id);
                             const isBest = p === best && !NOT_BEST.has(id);
