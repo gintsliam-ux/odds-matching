@@ -7,7 +7,7 @@ import { BookmakerLogo } from '../components/BookmakerLogo';
 import { useNumParam, useParam } from '../lib/urlState';
 import { fetchArbBooks, fetchArbs, type ArbRow, type ArbTracker } from '../lib/db';
 import { brandById } from '../lib/markets';
-import { marketLabel } from '../lib/marketLabel';
+import { marketIdLabel } from '../lib/marketLabel';
 import { eventSlug } from '../lib/routing';
 
 /**
@@ -44,6 +44,11 @@ const PRICES = [
   { key: 5, label: '≤ 5.00' },
   { key: 10, label: '≤ 10.00' },
 ];
+
+/** Rows drawn at first, and added by each "Load more". */
+const PAGE = 100;
+/** The window asked for first, while a longer one is being worked out. */
+const QUICK_HOURS = 12;
 
 const CHIP = 'rounded-md px-2.5 py-1 text-xs font-medium transition';
 const chip = (on: boolean, tone: 'sky' | 'plain' = 'plain') =>
@@ -143,7 +148,7 @@ function Row({ r }: { r: ArbRow }) {
         <span className="block truncate text-[11px] text-slate-600">{[r.sport, r.league].filter(Boolean).join(' · ')}</span>
       </td>
       <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">
-        {r.kind === 'prop' ? propLabel(r.market ?? '') : marketLabel(r.marketId)}
+        {r.kind === 'prop' ? propLabel(r.market ?? '') : marketIdLabel(r.marketId)}
       </td>
       <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={selectionText(r)}>{selectionText(r)}</td>
       <td className="whitespace-nowrap px-3 py-1.5">
@@ -192,15 +197,38 @@ export function ArbTrackerPage() {
   const [data, setData] = useState<ArbTracker | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
+  // True while only the quick first answer is on screen.
+  const [partial, setPartial] = useState(false);
+  // Rows on the page: the first hundred, and a hundred more a press.
+  const [shown, setShown] = useState(PAGE);
 
   // Refreshed each minute; `loading` only while there is nothing to show.
   useEffect(() => {
     let cancelled = false;
     setState((prev) => (prev === 'ready' ? prev : 'loading'));
+    /*
+     * The answer for a long window takes the server most of a minute when
+     * nobody has asked lately. So the next twelve hours are asked for first —
+     * a few seconds — and shown while the whole window is on its way; it
+     * replaces them when it lands. `partial` says which is on screen.
+     */
+    let whole = false;
+    if (hours > QUICK_HOURS) {
+      setPartial(true);
+      fetchArbs(QUICK_HOURS)
+        .then((d) => {
+          if (cancelled || whole) return;
+          setData(d);
+          setState('ready');
+        })
+        .catch(() => {});
+    } else setPartial(false);
     const load = () =>
       fetchArbs(hours)
         .then((d) => {
           if (cancelled) return;
+          whole = true;
+          setPartial(false);
           setData(d);
           setState('ready');
         })
@@ -232,6 +260,9 @@ export function ArbTrackerPage() {
     if (maxPrice > 0) rows = rows.filter((r) => r.price <= maxPrice);
     return rows;
   }, [scoped, sport, minEdge, maxPrice, minBooks]);
+
+  // A change of filter starts the list from the top again.
+  useEffect(() => { setShown(PAGE); }, [brand, kind, sport, hours, minEdge, maxPrice, minBooks]);
 
   const count = (b: string) => (data?.rows ?? []).filter((r) => (b === 'all' || r.brand === b) && (kind === 'all' || r.kind === kind)).length;
 
@@ -305,7 +336,10 @@ export function ArbTrackerPage() {
             </select>
             <ChevronDown size={13} className="pointer-events-none absolute right-2.5 text-slate-500" />
           </span>
-          <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
+          <span className="ml-auto text-xs text-slate-600">
+            {partial && <span className="mr-3 text-amber-300/80">next {QUICK_HOURS}h shown · loading the full window…</span>}
+            {Math.min(shown, visible.length)} of {visible.length} shown
+          </span>
         </div>
       </header>
 
@@ -325,6 +359,7 @@ export function ArbTrackerPage() {
               <p className="max-w-md text-xs text-slate-600">Try a lower threshold, a longer window or any price.</p>
             </div>
           ) : (
+            <>
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-surface-border">
@@ -340,11 +375,23 @@ export function ArbTrackerPage() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => (
+                {visible.slice(0, shown).map((r) => (
                   <Row key={`${r.fixtureId}|${r.brand}|${r.kind}|${r.marketId ?? r.market}|${r.selection}|${r.line ?? ''}`} r={r} />
                 ))}
               </tbody>
             </table>
+            {visible.length > shown && (
+              <div className="flex justify-center px-3 py-4">
+                <button
+                  type="button"
+                  onClick={() => setShown((n) => n + PAGE)}
+                  className="rounded-md border border-surface-border bg-surface px-4 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-slate-100"
+                >
+                  Load more ({visible.length - shown} left)
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}

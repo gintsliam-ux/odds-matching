@@ -8,7 +8,7 @@ import { fetchMovers, type Mover, type Movers } from '../lib/db';
 import { BookmakerLogo } from '../components/BookmakerLogo';
 import { brandById } from '../lib/markets';
 import { eventSlug } from '../lib/routing';
-import { marketLabel } from '../lib/marketLabel';
+import { marketIdLabel } from '../lib/marketLabel';
 
 /** The brand record the logo wants, or just the id when we do not know it. */
 function Book({ id, size = 14 }: { id: string; size?: number }) {
@@ -112,7 +112,7 @@ function Row({ m }: { m: Mover }) {
           </Link>
           <span className="block truncate text-[11px] text-slate-600">{[m.sport, m.league].filter(Boolean).join(' · ')}</span>
         </td>
-        <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">{marketLabel(m.market)}</td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-xs text-slate-400">{marketIdLabel(m.market)}</td>
         <td className="max-w-[16rem] truncate px-3 py-1.5 text-sm text-slate-200" title={m.selection}>
           {m.selection}
           {m.lagging && (

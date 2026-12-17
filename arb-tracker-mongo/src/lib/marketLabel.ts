@@ -128,3 +128,48 @@ function marketLabelFor(market: string | null): string {
   if (/\bwin match inc overtime\b/.test(k)) return 'H2H';
   return titleCase(market);
 }
+
+/* ------------------------------------------------------------ market ids */
+
+const ID_PERIODS: Record<string, string> = {
+  '1h': '1st Half', '2h': '2nd Half',
+  '1q': '1st Quarter', '2q': '2nd Quarter', '3q': '3rd Quarter', '4q': '4th Quarter',
+  '1p': '1st Period', '2p': '2nd Period', '3p': '3rd Period',
+  '1s': '1st Set', '2s': '2nd Set', '1inn': '1st Innings',
+};
+const ID_NAMES: Record<string, string> = {
+  moneyline: 'Head to Head',
+  moneyline_3way: 'Head to Head 3-Way',
+  spread: 'Line',
+  total: 'Total',
+  handicap_3way: '3-Way Handicap',
+  dnb: 'Draw No Bet',
+  btts: 'Both Teams to Score',
+  double_chance: 'Double Chance',
+  winning_margin: 'Winning Margin',
+  winning_margin_5way: 'Winning Margin',
+  tri_bet: 'Tri Bet',
+  odd_even: 'Odd/Even',
+  htft: 'Half Time/Full Time',
+  team_total_home: 'Home Team Total',
+  team_total_away: 'Away Team Total',
+  first_goal_scorer: 'First Goal Scorer',
+  anytime_goal_scorer: 'Anytime Goal Scorer',
+  last_goal_scorer: 'Last Goal Scorer',
+};
+
+/**
+ * A stored market ID as words: "2h_moneyline" is "2nd Half — Head to Head".
+ *
+ * marketLabel above is for the prose a bet slip carries; the tables that list
+ * prices carry the id, and were showing it raw. Named as the event page names
+ * the same market, period first.
+ */
+export function marketIdLabel(id: string | null): string {
+  if (!id) return '–';
+  const m = id.match(/^(\d(?:h|q|p|s|inn))_(.+)$/);
+  const period = m ? ID_PERIODS[m[1]] : null;
+  const base = period ? m![2] : id;
+  const name = ID_NAMES[base] ?? titleCase(base.replace(/_/g, ' '));
+  return period ? `${period} — ${name}` : name;
+}
