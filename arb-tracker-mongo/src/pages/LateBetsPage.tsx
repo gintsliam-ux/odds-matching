@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { TableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
+import { dateTime } from '../lib/times';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { fetchLateBets, type LateBets } from '../lib/db';
@@ -45,9 +46,6 @@ function late(mins: number): string {
 /** A minute late is noise; an hour late is a market that stayed open. */
 const tone = (mins: number) =>
   mins >= 60 ? 'text-rose-300' : mins >= 15 ? 'text-amber-300' : 'text-slate-300';
-
-const when = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
 
 /** The brand a bet is on, as the ticker and the pending page badge it. */
 function Brand({ id }: { id: string }) {
@@ -233,9 +231,9 @@ export default function LateBetsPage() {
                   <td className="whitespace-nowrap px-3 py-1.5 text-right text-sm tabular-nums text-slate-300">{b.price != null ? b.price.toFixed(2) : '–'}</td>
                   <td
                     className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500"
-                    title={`Game started ${when(b.startedAt)}`}
+                    title={`Game started ${dateTime(b.startedAt)}`}
                   >
-                    {when(b.placedAt)}
+                    {dateTime(b.placedAt)}
                   </td>
                   <td className="whitespace-nowrap px-3 py-1.5">
                     <span className="flex items-center gap-1.5">

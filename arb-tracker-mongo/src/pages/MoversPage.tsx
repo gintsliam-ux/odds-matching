@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { TableSkeleton } from '../components/Skeleton';
 import { useFlagParam, useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
+import { dateTime, startText } from '../lib/times';
 import { Dropdown } from '../components/Dropdown';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Loader2, TrendingDown } from 'lucide-react';
@@ -48,15 +49,6 @@ function probText(v: number | null): string {
   return `${v > 0 ? '+' : ''}${v.toFixed(2)}%`;
 }
 
-/** Countdown-ish, matching the board's phrasing without its colour. */
-function startsIn(iso: string): string {
-  const m = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
-  if (!Number.isFinite(m)) return '';
-  if (m < 0) return 'started';
-  if (m < 60) return `${m}m`;
-  if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
-  return `${Math.floor(m / 1440)}d`;
-}
 
 const px = (v: number | null) => (v == null ? '–' : v.toFixed(2));
 
@@ -102,7 +94,7 @@ function Row({ m }: { m: Mover }) {
   return (
     <>
       <tr className={`border-b border-surface-border/50 hover:bg-white/[0.03] ${m.lagging ? 'bg-emerald-500/[0.04]' : ''}`}>
-        <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500">{startsIn(m.startsAt)}</td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500" title={dateTime(m.startsAt)}>{startText(m.startsAt)}</td>
         <td className="max-w-[18rem] px-3 py-1.5">
           <Link
             to={`/event/${eventSlug(m.name)}/${encodeURIComponent(m.fixtureId)}`}

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Hourglass, Loader2, TrendingDown } from 'lucide-react';
 import { BetsTableSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
+import { dateTime, startText } from '../lib/times';
 import { Dropdown } from '../components/Dropdown';
 import { useParam } from '../lib/urlState';
 import { fetchPending, type Pending, type PendingBet } from '../lib/db';
@@ -39,32 +40,6 @@ const money = (n: number | null | undefined) =>
         minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
         maximumFractionDigits: 2,
       })}`;
-
-const time = (v: string | null) =>
-  v ? new Date(v).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
-
-/**
- * How long until the event starts, or how long since.
- *
- * On a page of open bets the absolute kick-off matters less than the distance
- * to it: a firmer on a game starting in nine minutes is a different problem
- * from the same firmer on one three days out, because only one of them can
- * still be traded out of. "Started" rather than a negative, because a bet open
- * on a game already under way is its own thing — see the Late Bets page.
- */
-function untilStart(v: string | null): string {
-  if (!v) return '';
-  const ms = new Date(v).getTime() - Date.now();
-  if (!Number.isFinite(ms)) return '';
-  if (ms <= 0) {
-    const mins = Math.round(-ms / 60_000);
-    return mins < 60 ? `started ${mins}m ago` : `started ${Math.floor(mins / 60)}h ago`;
-  }
-  const mins = Math.round(ms / 60_000);
-  if (mins < 60) return `in ${mins}m`;
-  if (mins < 1440) return `in ${Math.floor(mins / 60)}h ${mins % 60}m`;
-  return `in ${Math.floor(mins / 1440)}d`;
-}
 
 const SUB = 'text-xs text-slate-500';
 
@@ -590,9 +565,9 @@ export default function PendingBetsPage() {
                   <td className="px-2 py-1.5 align-top">
                     <IdChip value={b.betId} title="Bet" />
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums" title={b.startsAt ? `Starts ${time(b.startsAt)}` : ''}>
-                    <div className="text-slate-200">{time(b.placedAt)}</div>
-                    <div className={SUB}>{settled ? time(b.startsAt) : untilStart(b.startsAt) || time(b.startsAt)}</div>
+                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">
+                    <div className="text-slate-200">{dateTime(b.placedAt)}</div>
+                    <div className={SUB} title={b.startsAt ? `Starts ${dateTime(b.startsAt)}` : undefined}>{startText(b.startsAt)}</div>
                   </td>
                   <td className="max-w-[15rem] px-2 py-1.5" title={b.event ?? ''}>
                     <div className="truncate text-slate-200">

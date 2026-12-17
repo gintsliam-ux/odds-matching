@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, Loader2, Scale } from 'lucide-react';
 import { Bone, TableSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
+import { dateTime, startText } from '../lib/times';
 import { Dropdown } from '../components/Dropdown';
 import { BookmakerLogo } from '../components/BookmakerLogo';
 import { useNumParam, useParam } from '../lib/urlState';
@@ -61,14 +62,6 @@ function Book({ id, size = 14 }: { id: string; size?: number }) {
   return <BookmakerLogo brand={brand} size={size} />;
 }
 
-function startsIn(iso: string): string {
-  const m = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
-  if (!Number.isFinite(m)) return '';
-  if (m < 0) return 'started';
-  if (m < 60) return `${m}m`;
-  if (m < 1440) return `${Math.floor(m / 60)}h ${m % 60}m`;
-  return `${Math.floor(m / 1440)}d`;
-}
 
 const px = (v: number | null) => (v == null ? '–' : v.toFixed(2));
 
@@ -141,7 +134,7 @@ function Row({ r }: { r: ArbRow }) {
   return (
     <>
     <tr className="border-b border-surface-border/50 hover:bg-white/[0.03]">
-      <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500">{startsIn(r.startsAt)}</td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-xs tabular-nums text-slate-500" title={dateTime(r.startsAt)}>{startText(r.startsAt)}</td>
       <td className="max-w-[18rem] px-3 py-1.5">
         <Link
           to={`/event/${eventSlug(r.event)}/${encodeURIComponent(r.fixtureId)}${r.kind === 'prop' ? '?tab=props' : ''}`}

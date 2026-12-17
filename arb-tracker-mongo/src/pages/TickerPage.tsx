@@ -3,6 +3,7 @@ import { BetsTableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { IS_MAIN_SPORT, MAIN_LEAGUES, MAIN_SPORTS, inLeague, type MainSport } from '../lib/leagues';
 import { SignOut } from '../components/SignOut';
+import { dateTime, startText } from '../lib/times';
 import { Dropdown } from '../components/Dropdown';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Gift, Loader2, Radio, X } from 'lucide-react';
@@ -28,26 +29,6 @@ import { bookmakerUrl } from '../lib/bookmakerUrl';
 
 const time = (v: string | null) =>
   v ? new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '–';
-
-/**
- * Always dated, never just a time.
- *
- * It used to drop the date for anything starting today, which read as a
- * difference between the brands rather than between the fixtures: swiftbet
- * carries its own event time and often has one days out, while mybet and
- * multis only ever get a start from the mapped fixture — usually today's. The
- * same column was showing "11 Oct, 08:00" on one row and "13:00" on the next.
- */
-const startLabel = (v: string | null) => {
-  if (!v) return '–';
-  const d = new Date(v);
-  return d.toLocaleString([], {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
 
 const fmt = (n: number | null | undefined) => (n != null ? n.toFixed(2) : '–');
 
@@ -1239,8 +1220,8 @@ export default function TickerPage() {
                     </td>
                     {/* Placed above, kick-off below. */}
                     <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">
-                      <div className="text-slate-200">{time(b.placedAt)}</div>
-                      <div className={SUB}>{startLabel(b.startsAt)}</div>
+                      <div className="text-slate-200">{dateTime(b.placedAt)}</div>
+                      <div className={SUB} title={b.startsAt ? `Starts ${dateTime(b.startsAt)}` : undefined}>{startText(b.startsAt)}</div>
                     </td>
                     {/* The fixture, with the competition that places it under. */}
                     <td className="max-w-[15rem] px-2 py-1.5" title={b.event ?? ''}>
