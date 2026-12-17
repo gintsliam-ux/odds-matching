@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BetsTableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { IS_MAIN_SPORT, MAIN_LEAGUES, MAIN_SPORTS, inLeague, type MainSport } from '../lib/leagues';
@@ -512,6 +512,15 @@ export default function TickerPage() {
   const [kindParam, setKind] = useParam('type', 'all');
   const kind = kindParam as 'all' | 'market' | 'prop';
   const [statusParam, setStatus] = useParam('status', 'all');
+  /*
+   * Where the other books' prices go. `line` is a second line under each bet
+   * listing only the books that price it, best first; `cols` is the fixed
+   * column a book. No two bets are priced by the same books, so the columns
+   * are mostly dashes and a dozen wide; the line shows every book there is
+   * and nothing that is not.
+   */
+  const [booksParam, setBooks] = useParam('books', 'line');
+  const booksInline = booksParam !== 'cols';
   const status = statusParam as 'all' | 'open' | 'settled';
   /*
    * The risk tags to keep, comma-separated in the URL; a bet passes when its
@@ -932,6 +941,10 @@ export default function TickerPage() {
                 of {outCounts.comparable} judgeable
               </span>
             )}
+            <Seg label="Books">
+              <SegButton on={booksInline} onClick={() => setBooks('line')} title="Under each bet, the books that price it, best first">Under bet</SegButton>
+              <SegButton on={!booksInline} onClick={() => setBooks('cols')} title="A fixed column for each book">Columns</SegButton>
+            </Seg>
             <Seg label="Status">
               {(['all', 'open', 'settled'] as const).map((st) => (
                 <SegButton
@@ -1063,7 +1076,7 @@ export default function TickerPage() {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {state === 'loading' && bets.length === 0 ? (
-          <BetsTableSkeleton rows={14} cols={columns.length || 6} />
+          <BetsTableSkeleton rows={14} cols={booksInline ? 10 : columns.length + 10} />
         ) : state === 'error' ? (
           <p className="px-5 py-8 text-sm text-rose-300">The bet feed could not be loaded.</p>
         ) : shown.length === 0 && state === 'ready' ? (
@@ -1141,7 +1154,7 @@ export default function TickerPage() {
                     <span>Fair</span>
                   </div>
                 </th>
-                {columns.map((id) => {
+                {!booksInline && columns.map((id) => {
                   const brandInfo = brandById(id);
                   return (
                     <th key={id} className="border-l border-surface-border px-1.5 py-2">
@@ -1160,18 +1173,21 @@ export default function TickerPage() {
                 // field — see overFair. A row can beat every book and still be
                 // under the fair, and that row is not the one to look at.
                 const { out: overTrue, byPct: overPct, fair, source: fairFrom } = overFair(b);
+                // Every book on this bet, best first, for the line under it.
+                const bookLine = booksInline
+                  ? Object.entries(b.prices ?? {}).filter(([, p]) => p != null).sort((x, y) => (y[1] as number) - (x[1] as number))
+                  : [];
+                const tint = b.rejected
+                  ? 'bg-rose-500/[0.09]'
+                  : fresh.has(b.id)
+                    ? 'bg-emerald-500/[0.07]'
+                    : '';
                 return (
+                  <Fragment key={b.id}>
                   <tr
-                    key={b.id}
                     // A refused bet is tinted rather than removed — it is worth
                     // seeing that the book turned it down.
-                    className={`border-b border-surface-border/40 hover:bg-white/[0.02] ${
-                      b.rejected
-                        ? 'bg-rose-500/[0.09]'
-                        : fresh.has(b.id)
-                          ? 'bg-emerald-500/[0.07]'
-                          : ''
-                    }`}
+                    className={`${bookLine.length ? '' : 'border-b border-surface-border/40'} hover:bg-white/[0.02] ${tint}`}
                     title={b.rejected ? 'Rejected by the book' : undefined}
                   >
                     <td className="whitespace-nowrap px-3 py-1.5">
@@ -1294,7 +1310,7 @@ export default function TickerPage() {
                         estimated={!!b.fairEstimated}
                       />
                     </td>
-                    {columns.map((id) => {
+                    {!booksInline && columns.map((id) => {
                       const p = b.prices?.[id] ?? null;
                       return (
                         <td
@@ -1310,6 +1326,32 @@ export default function TickerPage() {
                       );
                     })}
                   </tr>
+                  {bookLine.length > 0 && (
+                    <tr className={`border-b border-surface-border/40 ${tint}`}>
+                      <td colSpan={4} />
+                      <td colSpan={6} className="px-2 pb-2 pt-0">
+                        <span className="flex flex-wrap items-center gap-1">
+                          {bookLine.map(([id, p]) => {
+                            const info = brandById(id);
+                            const isBest = p === best && !NOT_BEST.has(id);
+                            return (
+                              <span
+                                key={id}
+                                title={info?.name ?? id}
+                                className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 ${
+                                  isBest ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-surface-border bg-surface'
+                                }`}
+                              >
+                                {info ? <BookmakerLogo brand={info} size={13} /> : <span className="text-[11px] text-slate-400">{id}</span>}
+                                <span className={`text-xs tabular-nums ${isBest ? 'text-emerald-300' : 'text-slate-300'}`}>{fmt(p as number)}</span>
+                              </span>
+                            );
+                          })}
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
