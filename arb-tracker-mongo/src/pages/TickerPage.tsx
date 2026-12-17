@@ -1076,7 +1076,7 @@ export default function TickerPage() {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {state === 'loading' && bets.length === 0 ? (
-          <BetsTableSkeleton rows={14} cols={booksInline ? 11 : columns.length + 10} />
+          <BetsTableSkeleton rows={14} cols={booksInline ? 7 : columns.length + 7} books={booksInline} />
         ) : state === 'error' ? (
           <p className="px-5 py-8 text-sm text-rose-300">The bet feed could not be loaded.</p>
         ) : shown.length === 0 && state === 'ready' ? (

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RowsSkeleton } from '../components/Skeleton';
+import { TableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 import { fetchLateBets, type LateBets } from '../lib/db';
 import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { eventSlug } from '../lib/routing';
@@ -58,6 +58,8 @@ export default function LateBetsPage() {
   const [data, setData] = useState<LateBets | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
+  // A changed filter is being fetched while the old rows are still shown.
+  const [busy, setBusy] = useState(false);
   const [after, setAfter] = useNumParam('after', 1);
   const [hours, setHours] = useNumParam('hours', 24);
   const [brand, setBrand] = useParam('brand', 'all');
@@ -65,17 +67,21 @@ export default function LateBetsPage() {
   // Refreshed each minute; `loading` only while there is nothing to show.
   useEffect(() => {
     let cancelled = false;
+    // The rows on screen are the last filter's until this lands; say so.
+    setBusy(true);
     const load = () =>
       fetchLateBets({ after, hours })
         .then((d) => {
           if (cancelled) return;
           setData(d);
           setState('ready');
+          setBusy(false);
         })
         .catch((e) => {
           if (cancelled) return;
           setError(e instanceof Error ? e.message : 'could not load');
           setState('error');
+          setBusy(false);
         });
     load();
     const id = setInterval(load, 60_000);
@@ -153,11 +159,14 @@ export default function LateBetsPage() {
               {h}h
             </button>
           ))}
-          <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
+          <span className="ml-auto flex items-center gap-2 text-xs text-slate-600">
+            {busy && data && <Loader2 size={13} className="animate-spin text-slate-500" aria-label="Loading" />}
+            {visible.length} shown
+          </span>
         </div>
       </header>
 
-      {state === 'loading' && !data && <RowsSkeleton rows={12} lead="w-20" />}
+      {state === 'loading' && !data && <TableSkeleton rows={12} lead="w-14" mid={3} nums={5} />}
 
       {state === 'error' && !data && (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">

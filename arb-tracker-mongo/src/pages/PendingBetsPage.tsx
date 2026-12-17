@@ -118,6 +118,9 @@ function Em({ pct, pl }: { pct: number | null | undefined; pl: number | null | u
   );
 }
 
+/** The reference book, for the settled view's fair column. */
+const PINNACLE = brandById('pinnacle');
+
 /** Expected dollars against the blend fair at the close: stake times that margin. */
 const closePl = (b: PendingBet): number | null =>
   b.closeEmPct != null && b.stake != null ? Math.round(b.stake * b.closeEmPct) / 100 : null;
@@ -406,7 +409,7 @@ export default function PendingBetsPage() {
             * whole page the moment the data lands, which reads as a glitch
             * rather than as loading.
             */}
-          <BetsTableSkeleton rows={12} cols={13} />
+          <BetsTableSkeleton rows={12} cols={settled ? 9 : 7} books={booksInline} />
           {/*
             * And the settled view SAYS why it is slow.
             *
@@ -461,8 +464,15 @@ export default function PendingBetsPage() {
                     not the bet. */}
                 <th className="w-[10rem] px-2 py-2 text-left font-medium">User</th>
                 <th className="w-[7.5rem] px-2 py-2 text-left font-medium">Bet</th>
-                <th className="w-[8rem] px-2 py-2 text-left font-medium">Placed</th>
-                <th className="w-[8rem] px-2 py-2 text-left font-medium">Starts</th>
+                {/* The ticker's columns, in the ticker's order, so a bet reads
+                    the same on both pages: placed over start, then the event,
+                    the selection, the stake and the price. */}
+                <th
+                  className="w-[7rem] px-2 py-2 text-left font-medium"
+                  title="When the bet was struck, over when the event starts"
+                >
+                  Placed · Starts
+                </th>
                 <th className="px-2 py-2 text-left font-medium">Event</th>
                 <th className="px-2 py-2 text-left font-medium">Selection</th>
                 <th className="border-l border-surface-border px-2 py-2 text-right font-medium">
@@ -473,8 +483,19 @@ export default function PendingBetsPage() {
                   they took, what we show, and the distance between the two.
                 */}
                 <th className="border-l border-surface-border px-2 py-2 text-center font-medium">
-                  Took
+                  Price
                 </th>
+                {settled && (
+                  <th
+                    className="border-l border-surface-border px-2 py-2 font-medium"
+                    title="Pinnacle's closing price on this outcome with its margin divided out"
+                  >
+                    <div className="flex flex-col items-center gap-1">
+                      {PINNACLE ? <BookmakerLogo brand={PINNACLE} size={15} /> : <span>Pinn</span>}
+                      <span>Fair</span>
+                    </div>
+                  </th>
+                )}
                 <th
                   className="px-2 py-2 text-center font-medium"
                   title={
@@ -483,7 +504,19 @@ export default function PendingBetsPage() {
                       : "Our own current price on the same selection, from the book the bet was struck on. A multis bet reads mybet's price: the two are one platform behind two front ends and share a single event store."
                   }
                 >
-                  {settled ? 'Closed' : 'Ours now'}
+                  {settled ? (
+                    <div className="flex flex-col items-center gap-1">
+                      <span
+                        className="rounded border border-surface-border bg-white/5 px-1 py-px text-[10px] font-semibold uppercase leading-[1.3] tracking-wide text-slate-400"
+                        style={{ minHeight: 15 }}
+                      >
+                        BLEND
+                      </span>
+                      <span>Fair</span>
+                    </div>
+                  ) : (
+                    'Ours now'
+                  )}
                 </th>
                 <th className="px-2 py-2 text-center font-medium">
                   {settled ? 'vs close' : 'Move'}
@@ -557,12 +590,9 @@ export default function PendingBetsPage() {
                   <td className="px-2 py-1.5 align-top">
                     <IdChip value={b.betId} title="Bet" />
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-slate-200">
-                    {time(b.placedAt)}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums" title={b.startsAt ?? ''}>
-                    <div className="text-slate-200">{time(b.startsAt)}</div>
-                    <div className={SUB}>{untilStart(b.startsAt)}</div>
+                  <td className="whitespace-nowrap px-2 py-1.5 tabular-nums" title={b.startsAt ? `Starts ${time(b.startsAt)}` : ''}>
+                    <div className="text-slate-200">{time(b.placedAt)}</div>
+                    <div className={SUB}>{settled ? time(b.startsAt) : untilStart(b.startsAt) || time(b.startsAt)}</div>
                   </td>
                   <td className="max-w-[15rem] px-2 py-1.5" title={b.event ?? ''}>
                     <div className="truncate text-slate-200">
@@ -591,6 +621,14 @@ export default function PendingBetsPage() {
                   <td className="border-l border-surface-border px-2 py-1.5 text-center font-semibold tabular-nums text-slate-100">
                     {fmt(b.price)}
                   </td>
+                  {settled && (
+                    <td
+                      className="border-l border-surface-border px-2 py-1.5 text-center tabular-nums text-slate-400"
+                      title={b.fairPinnacle != null ? `Pinnacle closed ${fmt(b.fairPinnacle)} with its margin divided out` : 'No closing fair from Pinnacle'}
+                    >
+                      {b.fairPinnacle != null ? fmt(b.fairPinnacle) : <span className="text-slate-700">–</span>}
+                    </td>
+                  )}
                   <td
                     className="px-2 py-1.5 text-center tabular-nums"
                     title={

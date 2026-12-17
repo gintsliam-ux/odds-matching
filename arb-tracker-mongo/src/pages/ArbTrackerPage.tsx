@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Loader2, Scale } from 'lucide-react';
-import { RowsSkeleton } from '../components/Skeleton';
+import { Bone, TableSkeleton } from '../components/Skeleton';
 import { SignOut } from '../components/SignOut';
 import { Dropdown } from '../components/Dropdown';
 import { BookmakerLogo } from '../components/BookmakerLogo';
@@ -105,7 +105,13 @@ function BooksLine({ r }: { r: ArbRow }) {
         {failed ? (
           <span className="text-xs text-slate-600">Could not load the other books.</span>
         ) : !books ? (
-          <span className="text-xs text-slate-600">Loading books…</span>
+          // The books are on their way: stand-ins the size of the logo-and-price
+          // pairs that replace them, so the row does not jump when they land.
+          <span role="status" aria-label="Loading books" className="flex items-center gap-x-2.5">
+            {Array.from({ length: Math.min(Math.max(r.books + 1, 2), 8) }, (_, i) => (
+              <Bone key={i} className="h-5 w-14" />
+            ))}
+          </span>
         ) : books.length === 0 ? (
           <span className="text-xs text-slate-600">No other book has a price on this right now.</span>
         ) : (
@@ -344,7 +350,7 @@ export function ArbTrackerPage() {
         </div>
       </header>
 
-      {state === 'loading' && !data && <RowsSkeleton rows={11} lead="w-16" />}
+      {state === 'loading' && !data && <TableSkeleton rows={14} lead="w-12" mid={2} nums={5} />}
 
       {state === 'error' && !data && (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { RowsSkeleton } from '../components/Skeleton';
+import { TableSkeleton } from '../components/Skeleton';
 import { useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
 import { Link } from 'react-router-dom';
@@ -176,7 +176,7 @@ export default function SettlementPage() {
         </div>
       </header>
 
-      {state === 'loading' && !data && <RowsSkeleton rows={10} lead="w-14" />}
+      {state === 'loading' && !data && <TableSkeleton rows={10} lead="w-16" mid={1} nums={3} />}
 
       {state === 'error' && !data && (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">

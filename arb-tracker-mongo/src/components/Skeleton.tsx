@@ -197,8 +197,17 @@ export function PricesSkeleton({ rows = 9 }: { rows?: number }) {
   );
 }
 
-/** The bet feed: a header row and then the table, at the real column widths. */
-export function BetsTableSkeleton({ rows = 14, cols = 6 }: { rows?: number; cols?: number }) {
+/**
+ * The bet feed: a header row and then the table, at the real column widths.
+ *
+ * `cols` is the narrow columns after the first three (brand, user, the event):
+ * the bet id, the times, the selection, the stake, the price, the fairs. With
+ * `books` the row ends in the wide Books cell the ticker and Bet Firmers draw
+ * — six slots of a logo and a price — in place of a column a book, so the
+ * stand-in is the width of what arrives. Rows are two lines tall, as theirs
+ * are: a value over its context.
+ */
+export function BetsTableSkeleton({ rows = 14, cols = 6, books = false }: { rows?: number; cols?: number; books?: boolean }) {
   return (
     <div role="status" aria-label="Loading bets" className="min-h-0 flex-1 overflow-hidden">
       <div className="flex items-center gap-3 border-b border-surface-border px-3 py-2">
@@ -208,15 +217,75 @@ export function BetsTableSkeleton({ rows = 14, cols = 6 }: { rows?: number; cols
         {Array.from({ length: cols }, (_, i) => (
           <Bone key={i} className="h-2.5 w-12 shrink-0" />
         ))}
+        {books && <Bone className="h-2.5 w-[22rem] max-w-[30%] shrink-0" />}
       </div>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-3 border-b border-surface-border/40 px-3 py-2">
-          <Bone className="h-3 w-10 shrink-0" />
+          <Bone className="h-4 w-10 shrink-0" />
           <Bone className="h-3 w-14 shrink-0" />
-          <Bone className={`h-3.5 ${widths[i % widths.length]}`} />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Bone className={`h-3.5 ${widths[i % widths.length]}`} />
+            <Bone className="h-2.5 w-2/5" />
+          </div>
           {Array.from({ length: cols }, (_, j) => (
             <Bone key={j} className="h-3 w-12 shrink-0" />
           ))}
+          {books && (
+            <div className="grid w-[22rem] max-w-[30%] shrink-0 grid-cols-6 gap-x-1.5 gap-y-1">
+              {Array.from({ length: 6 + (i % 3) * 2 }, (_, k) => (
+                <Bone key={k} className="h-3" />
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A list page's table: the header row, then rows of an event over its league
+ * with figures after it.
+ *
+ * The arb tracker, the movers, settlement and late bets are all this table
+ * now. RowsSkeleton above stood in for the flat rows they used to draw, with
+ * no header and one line a row, so the page jumped when the table landed.
+ * `lead` is the width of the first column (a time, a status, how late), `mid`
+ * the number of text columns after the event (market, selection) and `nums`
+ * the right-aligned figures.
+ */
+export function TableSkeleton({
+  rows = 12, lead = 'w-12', mid = 2, nums = 5,
+}: { rows?: number; lead?: string; mid?: number; nums?: number }) {
+  return (
+    <div role="status" aria-label="Loading" className="min-h-0 flex-1 overflow-hidden">
+      <div className="flex items-center gap-6 border-b border-surface-border px-3 py-2.5">
+        <Bone className={`h-2.5 shrink-0 ${lead}`} />
+        <Bone className="h-2.5 w-56 shrink-0" />
+        {Array.from({ length: mid }, (_, i) => (
+          <Bone key={i} className="h-2.5 w-24 shrink-0" />
+        ))}
+        <div className="ml-auto flex gap-6">
+          {Array.from({ length: nums }, (_, i) => (
+            <Bone key={i} className="h-2.5 w-12 shrink-0" />
+          ))}
+        </div>
+      </div>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-6 border-b border-surface-border/50 px-3 py-1.5">
+          <Bone className={`h-3.5 shrink-0 ${lead}`} />
+          <div className="w-56 shrink-0 space-y-1.5">
+            <Bone className={`h-3.5 ${widths[i % widths.length]}`} />
+            <Bone className="h-2.5 w-2/5" />
+          </div>
+          {Array.from({ length: mid }, (_, j) => (
+            <Bone key={j} className={`h-3 shrink-0 ${j % 2 ? 'w-28' : 'w-20'}`} />
+          ))}
+          <div className="ml-auto flex gap-6">
+            {Array.from({ length: nums }, (_, j) => (
+              <Bone key={j} className="h-3.5 w-12 shrink-0" />
+            ))}
+          </div>
         </div>
       ))}
     </div>

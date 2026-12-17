@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RowsSkeleton } from '../components/Skeleton';
+import { TableSkeleton } from '../components/Skeleton';
 import { useFlagParam, useNumParam, useParam } from '../lib/urlState';
 import { SignOut } from '../components/SignOut';
 import { Dropdown } from '../components/Dropdown';
 import { Link } from 'react-router-dom';
-import { ChevronDown, TrendingDown } from 'lucide-react';
+import { ChevronDown, Loader2, TrendingDown } from 'lucide-react';
 import { fetchMovers, type Mover, type Movers } from '../lib/db';
 import { BookmakerLogo } from '../components/BookmakerLogo';
 import { brandById } from '../lib/markets';
@@ -160,6 +160,8 @@ export function MoversPage() {
   const [data, setData] = useState<Movers | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
+  // A changed filter is being fetched while the old rows are still shown.
+  const [busy, setBusy] = useState(false);
   const [win, setWin] = useParam('window', 'open');
   const [minMove, setMinMove] = useNumParam('move', 2);
   const [sport, setSport] = useParam('sport', 'all');
@@ -181,17 +183,21 @@ export function MoversPage() {
   useEffect(() => {
     let cancelled = false;
     setState((prev) => (prev === 'ready' ? prev : 'loading'));
+    // The rows on screen are the last filter's until this lands; say so.
+    setBusy(true);
     const load = () =>
       fetchMovers({ window: win, minMove })
         .then((d) => {
           if (cancelled) return;
           setData(d);
           setState('ready');
+          setBusy(false);
         })
         .catch((e) => {
           if (cancelled) return;
           setError(e instanceof Error ? e.message : 'could not load');
           setState('error');
+          setBusy(false);
         });
     load();
     const id = setInterval(load, 60_000);
@@ -304,11 +310,14 @@ export function MoversPage() {
             <option value="all">All sports</option>
             {sports.map((s) => <option key={s} value={s}>{s}</option>)}
           </Dropdown>
-          <span className="ml-auto text-xs text-slate-600">{visible.length} shown</span>
+          <span className="ml-auto flex items-center gap-2 text-xs text-slate-600">
+            {busy && data && <Loader2 size={13} className="animate-spin text-slate-500" aria-label="Loading" />}
+            {visible.length} shown
+          </span>
         </div>
       </header>
 
-      {state === 'loading' && !data && <RowsSkeleton rows={11} lead="w-16" />}
+      {state === 'loading' && !data && <TableSkeleton rows={14} lead="w-12" mid={2} nums={6} />}
 
       {state === 'error' && (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-slate-500">
