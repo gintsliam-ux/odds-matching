@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Hourglass, Loader2, TrendingDown } from 'lucide-react';
 import { BetsTableSkeleton } from '../components/Skeleton';
@@ -241,6 +241,10 @@ export default function PendingBetsPage() {
   }, [bets, firmersOnly, settled, brand, sport]);
 
   const columns = useMemo(() => bookColumns(bets), [bets]);
+  // As on the ticker: the other books on a line under each bet, only the ones
+  // that price it, or a fixed column a book.
+  const [booksParam, setBooks] = useParam('books', 'line');
+  const booksInline = booksParam !== 'cols';
   const showBsp = useMemo(() => settled && hasBsp(bets), [settled, bets]);
   const c = data?.counts;
   /*
@@ -369,6 +373,21 @@ export default function PendingBetsPage() {
             <option value="all">All sports</option>
             {sports.map((s) => <option key={s} value={s}>{s}</option>)}
           </Dropdown>
+          <span className="mx-1 h-4 w-px bg-surface-border" />
+          <span className="text-xs text-slate-600">books</span>
+          {([['line', 'Under bet', 'Under each bet, the books that price it, best first'], ['cols', 'Columns', 'A fixed column for each book']] as const).map(([key, label, title]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setBooks(key)}
+              title={title}
+              className={`${CHIP} ${
+                (key === 'line') === booksInline ? 'bg-white/10 text-slate-100' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
           <span className="ml-auto text-xs text-slate-600">{shown.length} shown</span>
         </div>
       </header>
@@ -479,7 +498,7 @@ export default function PendingBetsPage() {
                     BSP EM
                   </th>
                 )}
-                {columns.map((id) => {
+                {!booksInline && columns.map((id) => {
                   const b = brandById(id);
                   return (
                     <th key={id} className="border-l border-surface-border px-1.5 py-2">
@@ -492,12 +511,17 @@ export default function PendingBetsPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((b) => (
+              {shown.map((b) => {
+                const tint = (settled ? b.beatClose : b.firmed) ? 'bg-rose-500/[0.05]' : '';
+                // Every book on this bet, best first, for the line under it.
+                const bookLine = booksInline
+                  ? Object.entries(b.prices ?? {}).filter(([, p]) => p != null).sort((x, y) => (y[1] as number) - (x[1] as number))
+                  : [];
+                const top = bookLine.find(([id]) => id !== 'betfair' && id !== 'betfair_lay')?.[1];
+                return (
+                <Fragment key={`${b.brand}:${b.id}`}>
                 <tr
-                  key={`${b.brand}:${b.id}`}
-                  className={`border-b border-surface-border/50 hover:bg-white/[0.02] ${
-                    (settled ? b.beatClose : b.firmed) ? 'bg-rose-500/[0.05]' : ''
-                  }`}
+                  className={`${bookLine.length ? '' : 'border-b border-surface-border/50'} hover:bg-white/[0.02] ${tint}`}
                 >
                   <td className="whitespace-nowrap px-3 py-1.5">
                     <span
@@ -622,7 +646,7 @@ export default function PendingBetsPage() {
                       <Em pct={b.bspEmPct} pl={b.bspEmPl} />
                     </td>
                   )}
-                  {columns.map((id) => {
+                  {!booksInline && columns.map((id) => {
                     const p = (b.prices ?? {})[id];
                     return (
                       <td
@@ -636,7 +660,34 @@ export default function PendingBetsPage() {
                     );
                   })}
                 </tr>
-              ))}
+                {bookLine.length > 0 && (
+                  <tr className={`border-b border-surface-border/50 ${tint}`}>
+                    <td colSpan={5} />
+                    <td colSpan={8} className="px-2 pb-2 pt-0">
+                      <span className="flex flex-wrap items-center gap-1">
+                        {bookLine.map(([id, p]) => {
+                          const info = brandById(id);
+                          const isBest = p === top && id !== 'betfair' && id !== 'betfair_lay';
+                          return (
+                            <span
+                              key={id}
+                              title={info?.name ?? id}
+                              className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 ${
+                                isBest ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-surface-border bg-surface'
+                              }`}
+                            >
+                              {info ? <BookmakerLogo brand={info} size={13} /> : <span className="text-[11px] text-slate-400">{id}</span>}
+                              <span className={`text-xs tabular-nums ${isBest ? 'text-emerald-300' : 'text-slate-300'}`}>{fmt(p as number)}</span>
+                            </span>
+                          );
+                        })}
+                      </span>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
