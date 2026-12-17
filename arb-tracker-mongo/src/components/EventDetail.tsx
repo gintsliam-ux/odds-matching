@@ -618,6 +618,13 @@ function MarketRows({
   // `?debug=markets` only — off for everyone who has not asked for it.
   const [params] = useSearchParams();
   const showDiag = params.get('debug') === 'markets';
+  // A line or total ladder opens on the main line and five either side. Where
+  // the books price more than that, "Show all" lists every line and "Show
+  // less" folds it back. Counted in lines, not rows: a line is two or three.
+  const [showAll, setShowAll] = useState(false);
+  const hiddenLines = group.selections.filter((r) => r.extra && r.groupStart).length;
+  const allLines = group.selections.filter((r) => r.groupStart).length;
+  const rows = showAll ? group.selections : group.selections.filter((r) => !r.extra);
   // Each market is its own <tbody> so its sticky name is bounded by the market
   // — the next market's name pushes it out and replaces it.
   return (
@@ -646,10 +653,20 @@ function MarketRows({
                 {group.diag.keyedOn}
               </span>
             )}
+            {hiddenLines > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                aria-expanded={showAll}
+                className="rounded px-1.5 py-0.5 text-[11px] font-normal text-emerald-300/90 hover:bg-white/5 hover:text-emerald-200"
+              >
+                {showAll ? 'Show less' : `Show all ${allLines} lines`}
+              </button>
+            )}
           </span>
         </td>
       </tr>
-      {group.selections.map((row, i) => {
+      {rows.map((row, i) => {
         const bestBrand = row.bestBookId ? brandById(row.bestBookId) : undefined;
         // The sticky Selection cell has to be opaque, or the price columns show
         // through it as they scroll underneath. So the pick'em tint is painted

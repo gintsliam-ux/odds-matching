@@ -342,6 +342,9 @@ export interface SelectionRow {
   isMain?: boolean;
   /** True on the first row of each line pair, for a divider above it. */
   groupStart?: boolean;
+  /** A ladder line outside the main line's window (LADDER_RADIUS either side):
+   *  hidden until the market's "Show all" is pressed. */
+  extra?: boolean;
   /** The row's own crest, where the rows carry one (futures). */
   logoUrl?: string | null;
   country?: string | null;
@@ -1473,15 +1476,17 @@ export function buildMarkets(
     } else if (def.kind === 'total') {
       const main = mainLine(marketRows, (r) => r.line ?? NaN, isOverRow);
       const lines = [...new Set(marketRows.map((r) => r.line).filter((l): l is number => l != null))];
-      selections = ladderWindow(lines, main, LADDER_RADIUS)
+      const near = new Set(ladderWindow(lines, main, LADDER_RADIUS));
+      selections = [...lines]
         .sort((a, b) => Math.abs(a) - Math.abs(b))
         .flatMap((L) => {
+          const extra = !near.has(L) || undefined;
           const over = marketRows.filter((r) => r.line === L && isOverRow(r));
           const under = marketRows.filter((r) => r.line === L && !isOverRow(r));
           const isMain = L === main;
           return [
-            { ...makeSelectionRow(books, `over_${L}`, `Over ${L}`, over), isMain, groupStart: true },
-            { ...makeSelectionRow(books, `under_${L}`, `Under ${L}`, under), isMain },
+            { ...makeSelectionRow(books, `over_${L}`, `Over ${L}`, over), isMain, groupStart: true, extra },
+            { ...makeSelectionRow(books, `under_${L}`, `Under ${L}`, under), isMain, extra },
           ];
         });
     } else if (def.kind === 'spread') {
@@ -1500,9 +1505,15 @@ export function buildMarkets(
       const isSideA = (r: OddsRow) => sideOf(r) === 1;
       const main = mainLine(marketRows, keyNum, isSideA);
       const keys = [...new Set(marketRows.map(keyNum))];
-      selections = ladderWindow(keys, main, LADDER_RADIUS)
-        .sort((a, b) => Math.abs(a) - Math.abs(b))
+      const near = new Set(ladderWindow(keys, main, LADDER_RADIUS));
+      // In handicap order, running away from zero on the main line's side: a
+      // -9.5 favourite reads +9.5 … -0.5, -1.5 … -26.5 with every line listed.
+      // (By size alone the full ladder interleaved the two sides: -0.5, +0.5.)
+      const dir = (main ?? 0) < 0 ? -1 : 1;
+      selections = [...keys]
+        .sort((a, b) => dir * (a - b))
         .flatMap((K) => {
+          const extra = !near.has(K) || undefined;
           const hr = marketRows.filter((r) => sideOf(r) === 1 && keyNum(r) === K);
           const ar = marketRows.filter((r) => sideOf(r) === 2 && keyNum(r) === K);
           // A three-way handicap has the draw as a real third outcome at each
@@ -1519,14 +1530,16 @@ export function buildMarkets(
               ...makeSelectionRow(books, `${home}_${K}`, `${home} ${signed(hLine)}`, hr, home),
               isMain,
               groupStart: true,
+              extra,
             },
             // Between the two sides, as the Result market puts it.
             ...(dr.length
-              ? [{ ...makeSelectionRow(books, `Draw_${K}`, `Draw ${signed(dLine)}`, dr), isMain }]
+              ? [{ ...makeSelectionRow(books, `Draw_${K}`, `Draw ${signed(dLine)}`, dr), isMain, extra }]
               : []),
             {
               ...makeSelectionRow(books, `${away}_${K}`, `${away} ${signed(aLine)}`, ar, away),
               isMain,
+              extra,
             },
           ];
         });
