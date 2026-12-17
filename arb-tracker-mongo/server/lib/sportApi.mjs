@@ -968,6 +968,24 @@ export async function apiHealth() {
  * couple of hundred fixtures at a time, and a /fixture-odds call a fixture is
  * a thousand rows each to find one number.
  */
+/**
+ * The closing rows of the named markets, for up to eighty fixtures a call.
+ *
+ * What the settled-bets view reads: it used to ask /fixture-odds once a
+ * fixture, twelve hundred requests against a limit of ten a second, for two
+ * or three markets out of each fixture's sixty. Not cached here: it is walked
+ * once an hour and the answer is held by the route.
+ */
+export async function apiCloseRows(fixtureIds, marketIds, marketNames = []) {
+  if (!fixtureIds.length || (!marketIds.length && !marketNames.length)) return [];
+  const body = await call('close-rows', {
+    ids: fixtureIds.join(','),
+    ...(marketIds.length ? { markets: marketIds.join(',') } : {}),
+    ...(marketNames.length ? { names: marketNames.join('|') } : {}),
+  });
+  return (body.data ?? []).map(canonicalRow);
+}
+
 export async function apiBestPrices(fixtureIds) {
   const out = [];
   for (let i = 0; i < fixtureIds.length; i += 80) {

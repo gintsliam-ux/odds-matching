@@ -1,5 +1,5 @@
 import { coll, mongoConfigured } from './mongo.mjs';
-import { apiFixtureIndex, apiOddsForFixture, apiOddsForSport, apiPropOdds, apiPropClose } from './sportApi.mjs';
+import { apiCloseRows, apiFixtureIndex, apiOddsForFixture, apiOddsForSport, apiPropOdds, apiPropClose } from './sportApi.mjs';
 import { betsConfigured, betsDb } from './betsMongo.mjs';
 import { betInstant } from './bets.mjs';
 // From betVocab, not bets.mjs: these three are read at module load, and
@@ -2007,8 +2007,64 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
       .map(([fixtureId]) => fixtureId)
       .slice(0, cap);
 
+    /*
+     * The settled view asks in bulk: eighty fixtures a call, and only the
+     * markets their bets are in (see apiCloseRows). Sixteen requests where
+     * there were twelve hundred. A fixture is left for the one-at-a-time walk
+     * below only if a bet on it needs every row (an in-play market), or its
+     * bulk call failed.
+     */
+    const bulkRows = [];
+    const oneByOne = [];
+    if (closing) {
+      const needs = (fixtureId) => {
+        const ids = new Set();
+        const names = new Set();
+        let everything = false;
+        for (const b of wanted.get(fixtureId) ?? []) {
+          const w = want.get(b);
+          if (!w) continue;
+          if (w.kind === 'live') everything = true;
+          for (const id of w.marketIds ?? []) ids.add(id);
+          const tt = teamTotalMarket(w);
+          if (tt) names.add(tt);
+        }
+        return { ids, names, everything };
+      };
+      const bulk = [];
+      for (const fixtureId of needFull) {
+        const n = needs(fixtureId);
+        if (n.everything) oneByOne.push(fixtureId);
+        else if (n.ids.size || n.names.size) bulk.push({ fixtureId, ...n });
+      }
+      const chunks = [];
+      for (let i = 0; i < bulk.length; i += 80) chunks.push(bulk.slice(i, i + 80));
+      let c = 0;
+      await timed(timings, 'closeRows', () => Promise.all(Array.from({ length: Math.min(4, chunks.length) }, async () => {
+        while (c < chunks.length) {
+          const chunk = chunks[c++];
+          const ids = new Set();
+          const names = new Set();
+          for (const x of chunk) { for (const id of x.ids) ids.add(id); for (const nm of x.names) names.add(nm); }
+          const byFixture = new Map(chunk.map((x) => [x.fixtureId, x]));
+          try {
+            const got = await apiCloseRows(chunk.map((x) => x.fixtureId), [...ids], [...names]);
+            // The call answers the chunk's markets for all of it; each fixture
+            // keeps only its own bets' markets.
+            for (const r of got) {
+              const x = byFixture.get(r.fixture_id);
+              if (x && (x.ids.has(r.market_id) || x.names.has(r.market_name))) bulkRows.push(r);
+            }
+          } catch {
+            for (const x of chunk) oneByOne.push(x.fixtureId);
+          }
+        }
+      })));
+      if (timings) timings.bulkFixtures = bulk.length;
+    }
+
     const deadline = Date.now() + (closing ? CLOSING_BUDGET_MS : Infinity);
-    const queue = needFull.slice();
+    const queue = closing ? oneByOne.slice() : needFull.slice();
     let dropped = 0;
     let failed = 0;
     let empty = 0;
@@ -2114,7 +2170,7 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
       timings.failedFixtures = failed;
       timings.emptyFixtures = empty;
     }
-    rows = [...rows, ...extra.flat()];
+    rows = [...rows, ...bulkRows, ...extra.flat()];
   }
 
   /*
