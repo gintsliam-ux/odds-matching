@@ -5,7 +5,7 @@ import { betInstant } from './bets.mjs';
 // From betVocab, not bets.mjs: these three are read at module load, and
 // reading them through the cycle left them undefined. See betVocab.mjs.
 import { COUNTER_ENTRY, SATELLITE_SKEW_MS, VOID_BET } from './betVocab.mjs';
-import { fairsFor, groupKey } from './fair.mjs';
+import { fairsFor, fieldFairs, groupKey, marginFairs, outcomeKey } from './fair.mjs';
 
 /**
  * The bet ticker: the latest single bets across every brand, side by side with
@@ -1759,6 +1759,33 @@ function parseLiveMarket(m, o, sport) {
     return { kind: 'live', match: 'htft', marketIds: [], markets: ['Halftime / Fulltime'], halves, line: null };
   }
 
+  /*
+   * A correct score: "SC Telstar 4-2", "Draw 1-1". The winner's goals come
+   * first on the bet and on every book's row alike. Full game only, and a
+   * team or the draw has to be named: tennis writes a set score the same way
+   * and is another market.
+   */
+  if (/\bcorrect score\b/.test(km)) {
+    if (LIVE_PERIODS.some(([re]) => re.test(km)) || /\b(half|period|set|quarter|inning|innings|match correct)\b/.test(km)) return null;
+    const sc = o.match(/(\d+)\s*[-:]\s*(\d+)\s*$/);
+    if (!sc) return null;
+    const name = o.slice(0, sc.index).trim();
+    if (!name) return null;
+    return { kind: 'live', match: 'score', marketIds: [], markets: ['Correct Score'], name, score: `${Number(sc[1])}_${Number(sc[2])}`, draw: DRAW.test(key(name)), line: null };
+  }
+
+  /*
+   * A tri bet: "Tri Bet (15.5)" on a team is that team by 16 or more, and the
+   * third outcome is either team by less. The books file it under the whole
+   * number below the line (15), one market per threshold.
+   */
+  if (/\btri ?bet\b/.test(km)) {
+    const n = m.match(/(\d+(?:\.\d+)?)/);
+    if (!n || !o.trim()) return null;
+    const either = /\b(either|neither|any other|draw|under)\b/i.test(o);
+    return { kind: 'live', match: 'tri', marketIds: [], markets: ['Tri Bet'], name: o.trim(), either, line: Math.floor(Number(n[1])) };
+  }
+
   if (/\bmargin\b/.test(km) && !/\btri bet\b/.test(km)) {
     // Full game only: a first-half margin is its own market with its own bands.
     if (LIVE_PERIODS.some(([re]) => re.test(km)) || /\b(period|set|inning|innings)\b/.test(km)) return null;
@@ -1782,8 +1809,28 @@ function parseLiveMarket(m, o, sport) {
  * tell Odd from Even.
  */
 export function liveHits(all, w) {
-  const rows = all.filter((r) => !r.is_lay && w.markets.includes(r.market_name));
+  const rows = all.filter((r) => !r.is_lay && inMarkets(r, w.markets));
   if (!rows.length) return { hits: [], group: null };
+
+  // A team named inside a longer selection ("Sydney FC 3-0", "Knicks 11+"):
+  // matched on the team alone, then handed back as the row it came from.
+  const byTeam = (list, strip, name) =>
+    pickByName(list.map((r) => ({ selection: String(r.selection ?? '').replace(strip, '').trim(), row: r })), name).map((x) => x.row);
+
+  if (w.match === 'score') {
+    const same = rows.filter((r) => String(outcomeKey(r) ?? '').endsWith(`_${w.score}`));
+    const isDraw = (r) => /^(draw|tie)_/.test(String(outcomeKey(r) ?? ''));
+    const hits = w.draw ? same.filter(isDraw) : byTeam(same.filter((r) => !isDraw(r)), /\s*\d+\s*[-:]\s*\d+\s*$/, w.name);
+    // Forty scores and no two books list the same forty: each book's own.
+    return { hits, group: rows, fair: { open: true } };
+  }
+
+  if (w.match === 'tri') {
+    const at = rows.filter((r) => sameLine(r.line, w.line));
+    const isEither = (r) => /^(either|neither)/.test(String(outcomeKey(r) ?? ''));
+    const hits = w.either ? at.filter(isEither) : byTeam(at.filter((r) => !isEither(r)), /\s*\d+\s*\+\s*$/, w.name);
+    return { hits, group: at, fair: {} };
+  }
 
   if (w.match === 'oddeven') {
     const group = rows.map((r) => ({ ...r, outcome_no: key(r.selection) === 'odd' ? 1 : key(r.selection) === 'even' ? 2 : null }));
@@ -1813,13 +1860,22 @@ export function liveHits(all, w) {
     return { hits: group.filter((r) => sides(r) === want.join('|')), group };
   }
 
-  // Margin. The band is Optic's `selection_line`; a surface that does not
-  // send it yet has no way to tell one band from another, so nothing matches.
-  // No fairs: books cut the margin into different bands, so there is no one
-  // market to take the margin out of.
-  const hits = pickByName(rows, w.name).filter((r) => r.selection_line != null && bandOf(r.selection_line) === w.band);
-  return { hits, group: null };
+  // Margin. The band is read off the selection ("New York Knicks 11+"); the
+  // books cut it differently, so the fairs are worked out band by band from
+  // each book's own ladder: see marginFairs.
+  const band = (r) => bandOf(r.selection_line ?? r.selection);
+  const hits = byTeam(rows.filter((r) => band(r) === w.band), /\s*(\d+\s*(?:-|–|to)\s*\d+|\d+\s*\+)\s*$/i, w.name);
+  return { hits, group: rows, fair: { margin: true } };
 }
+
+/**
+ * Whether a row is in one of the markets named. By name, or by the id the
+ * name makes: TAB's own rows for a tri bet and the scorer markets come through
+ * with the book's name where the market's should be.
+ */
+const MARKET_IDS = { 'Winning Margin 5-Way': 'winning_margin_5way' };
+const marketIdOf = (name) => MARKET_IDS[name] ?? String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const inMarkets = (r, names) => names.some((n) => r.market_name === n || r.market_id === marketIdOf(n));
 
 export const sameLine = (a, b) => a != null && b != null && Math.abs(a - b) < 0.01;
 
@@ -1938,7 +1994,7 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         // on, and `status` keeps a suspended price out of the average. Without
         // them in the projection every fair came back null while the price
         // columns beside them filled in normally.
-        pair_key: 1, outcome_no: 1, status: 1,
+        pair_key: 1, outcome_no: 1, status: 1, normalized_selection: 1, market_name: 1,
         // And the close, for the settled view. Projected unconditionally rather
         // than behind the flag: it is one number, and a projection that depends
         // on a caller's option is the same trap as the three above — the fairs
@@ -2024,10 +2080,15 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         for (const b of wanted.get(fixtureId) ?? []) {
           const w = want.get(b);
           if (!w) continue;
-          if (w.kind === 'live') everything = true;
+          // Odd/even and the half-time double are found by name alone and
+          // need the fixture whole; the rest of these name their market.
+          if (w.kind === 'live' && (w.match === 'oddeven' || w.match === 'htft')) everything = true;
           for (const id of w.marketIds ?? []) ids.add(id);
           const tt = teamTotalMarket(w);
           if (tt) names.add(tt);
+          for (const nm of [...(w.kind === 'live' ? w.markets : []), w.market]) {
+            if (nm) { names.add(nm); ids.add(marketIdOf(nm)); }
+          }
         }
         return { ids, names, everything };
       };
@@ -2137,11 +2198,13 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         for (const b of wanted.get(fixtureId) ?? []) {
           const w = want.get(b);
           if (!w) continue;
-          if (w.kind === 'live') everything = true;
+          if (w.kind === 'live' && (w.match === 'oddeven' || w.match === 'htft')) everything = true;
           for (const id of w.marketIds ?? []) ids.add(id);
           const tt = teamTotalMarket(w);
           if (tt) names.add(tt);
-          if (w.market) names.add(w.market);
+          for (const nm of [...(w.kind === 'live' ? w.markets : []), w.market]) {
+            if (nm) { names.add(nm); ids.add(marketIdOf(nm)); }
+          }
         }
         for (const r of got ?? []) {
           if (!everything && !ids.has(r.market_id) && !names.has(r.market_name)) continue;
@@ -2285,7 +2348,7 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         // The market is Optic's name, the player is matched the way a runner
         // is, and the line and side both have to agree: "25+" is only ever
         // the Over 24.5 row, never the main line beside it.
-        const inMarket = all.filter((r) => !r.is_lay && r.market_name === w.market);
+        const inMarket = all.filter((r) => !r.is_lay && inMarkets(r, [w.market]));
         playerRows = pickByName(inMarket, w.name);
         hits = w.scorer
           // Who scores: the player is the whole selection.
@@ -2295,7 +2358,8 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
           );
       }
       let liveGroup = null;
-      if (w.kind === 'live') ({ hits, group: liveGroup } = liveHits(all, w));
+      let liveFair = null;
+      if (w.kind === 'live') ({ hits, group: liveGroup, fair: liveFair = null } = liveHits(all, w));
       const teamTotal = teamTotalMarket(w);
       if (teamTotal) {
         // Whose total is the team named in the bet's market; the side and the
@@ -2353,7 +2417,37 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
           b.fairBooks = f.fairBooks;
         }
       }
-      if (b.fairBlend == null && playerRows) {
+      /*
+       * A market the feed does not number: a margin, a tri bet, a correct
+       * score, a double chance. fairsFor had no outcome to ask for, so the
+       * outcome is the bet's own rows, told apart from the rest of the market
+       * by name: see fieldFairs. The bet's rows are given one key first, so
+       * two books spelling a selection differently still agree.
+       *
+       * NOT the scorer markets. A first goal scorer market lists the whole
+       * squad, forty-odd players of whom twenty-two start, at prices capped
+       * at 41 or 51: read on six books it totals 215% to 320%. That is not a
+       * margin to divide out (it would call a 6.00 striker a 16.00 chance),
+       * and an anytime market does not add to anything at all. They keep the
+       * other books' prices and no fair.
+       */
+      if (!w.scorer && b.fairBlend == null && b.fairPinnacle == null && hits[0].outcome_no == null && group) {
+        let f = null;
+        if (liveFair?.margin) {
+          // The band is in the key, so the bet's rows keep their own.
+          f = marginFairs(group, outcomeKey(hits[0]), { field: priceField });
+        } else {
+          const mine = new Set(hits);
+          f = fieldFairs(group.map((r) => (mine.has(r) ? { ...r, normalized_selection: '__bet__' } : r)), '__bet__', {
+            field: priceField,
+            open: Boolean(liveFair?.open),
+            sum: /double_chance/.test(String(hits[0].market_id ?? '')) ? 2 : 1,
+          });
+        }
+        if (f.fairPinnacle != null) b.fairPinnacle = f.fairPinnacle;
+        if (f.fairBlend != null) { b.fairBlend = f.fairBlend; b.fairBooks = f.fairBooks; }
+      }
+      if (b.fairBlend == null && playerRows && !w.scorer) {
         const est = estimatedPropFair(hits, playerRows, priceField);
         if (est) {
           b.fairBlend = est.fair;

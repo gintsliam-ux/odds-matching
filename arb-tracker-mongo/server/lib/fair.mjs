@@ -189,3 +189,173 @@ export function fairsFor(rows, outcomeNo, { field = 'current_price' } = {}) {
     pinnacleOverround: pinn ? Math.round(pinn.overround * 10) / 10 : null,
   };
 }
+
+/* ------------------------------------------- markets the feed does not number */
+
+/**
+ * The feed numbers the outcomes of a head to head, a line and a total, and of
+ * nothing else: a winning margin, a tri bet, a correct score, a double chance
+ * and every scorer market arrive with `outcome_no` null. What they do carry is
+ * `normalized_selection`, the same slug from every book for the same outcome
+ * ("new_york_knicks_1_10", "draw_1_1", "home_draw"), and that is what tells one
+ * outcome from another below.
+ */
+export const outcomeKey = (row) =>
+  row?.normalized_selection ?? (String(row?.selection ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || null);
+
+const inv3 = (p) => (p != null && p > 0 && p < 1 ? Math.round((1 / p) * 1000) / 1000 : null);
+
+/** Each book's best price per outcome key, from the rows that can be used. */
+function booksByKey(rows, field) {
+  const byBook = new Map();
+  for (const r of rows) {
+    if (!usable(r, field)) continue;
+    const k = outcomeKey(r);
+    if (!k) continue;
+    const book = byBook.get(r.sportsbook) ?? new Map();
+    const p = priceIn(r, field);
+    if (!book.has(k) || p > book.get(k)) book.set(k, p);
+    byBook.set(r.sportsbook, book);
+  }
+  return byBook;
+}
+
+const blendOf = (perBook) => {
+  let sum = 0;
+  let n = 0;
+  let pinn = null;
+  for (const [book, d] of perBook) {
+    sum += d.prob;
+    n += 1;
+    if (book === PINNACLE) pinn = d;
+  }
+  return {
+    fairPinnacle: pinn ? inv3(pinn.prob) : null,
+    fairBlend: n >= MIN_BLEND_BOOKS ? inv3(sum / n) : null,
+    fairBooks: n,
+    pinnacleOverround: pinn ? Math.round(pinn.overround * 1000) / 10 : null,
+  };
+};
+
+const NONE = { fairPinnacle: null, fairBlend: null, fairBooks: 0, pinnacleOverround: null };
+
+/**
+ * The two fairs for one outcome of a market keyed by `outcomeKey`.
+ *
+ * `rows` is the whole market from every book and `wantKey` the outcome the bet
+ * is on. Two shapes of market, because "the whole market" means two things:
+ *
+ *   closed field   a tri bet, a double chance, the 1-10 / 11+ margin: a few
+ *                  outcomes that every book cuts the same way. The field is
+ *                  every outcome any book lists, and a book has to price all
+ *                  of them, exactly the rule fairsFor keeps.
+ *   open field     a correct score: forty outcomes, and no two books list
+ *                  the same forty (one stops at 4-4 and sells "any other
+ *                  score"). A book is de-vigged over ITS OWN field, which is
+ *                  a whole market when its prices total what a correct score
+ *                  honestly does, 108% and up. One totalling less has scores
+ *                  missing and is left out: dividing by a short total would
+ *                  hand back most of its margin as value.
+ *
+ * The scorer markets are neither and get no fair: see where this is called.
+ *
+ * `sum` is what the true probabilities add to: 1 for a market with one winner,
+ * 2 for a double chance, where every result wins two of the three outcomes.
+ */
+export function fieldFairs(rows, wantKey, { field = 'current_price', open = false, sum = 1 } = {}) {
+  if (!rows?.length || !wantKey) return NONE;
+  const live = rows.filter((r) => !r.is_lay);
+  const expected = new Set(live.map(outcomeKey).filter(Boolean));
+  if (expected.size < 2 || !expected.has(wantKey)) return NONE;
+  const perBook = new Map();
+  for (const [book, prices] of booksByKey(live, field)) {
+    const p = prices.get(wantKey);
+    if (p == null) continue;
+    if (!open && [...expected].some((k) => !prices.has(k))) continue;
+    let total = 0;
+    for (const x of prices.values()) total += 1 / x;
+    const over = total / sum;
+    // The same ceiling fairsFor keeps for a small field; a big one is honestly
+    // 130% and more, and past 190% it is an exchange quoting a settled market.
+    const ceiling = open ? 1.9 : 1 + 0.2 * expected.size;
+    if (over < (open ? 1.08 : 1) || over > ceiling) continue;
+    perBook.set(book, { prob: 1 / p / over, overround: over });
+  }
+  return blendOf(perBook);
+}
+
+/** "team_1_10", "team_11_plus", "team_2" (a single margin) or the draw. */
+function marginOf(row) {
+  const k = outcomeKey(row);
+  if (!k) return null;
+  if (/^(draw|tie)(_|$)/.test(k)) return { team: null, lo: 0, hi: 0 };
+  let m = k.match(/^(.+?)_(\d+)_(\d+)$/);
+  if (m) return { team: m[1], lo: Number(m[2]), hi: Number(m[3]) };
+  m = k.match(/^(.+?)_(\d+)_plus$/);
+  if (m) return { team: m[1], lo: Number(m[2]), hi: Infinity };
+  m = k.match(/^(.+?)_(\d+)$/);
+  return m ? { team: m[1], lo: Number(m[2]), hi: Number(m[2]) } : null;
+}
+
+/**
+ * The fewest of a book's bands that cover every margin from 1 up, passing
+ * through `must` when it is given. Null when its bands cannot do it.
+ */
+function cover(bands, must = null) {
+  const byLo = new Map();
+  for (const b of bands) (byLo.get(b.lo) ?? byLo.set(b.lo, []).get(b.lo)).push(b);
+  let best = null;
+  const walk = (lo, path, seen) => {
+    if (best && path.length >= best.length) return;
+    for (const b of byLo.get(lo) ?? []) {
+      // A band that swallows the bet's own (1-10 where the bet is 1-5) is a
+      // different outcome: the walk has to step onto the bet's band exactly.
+      if (must && !seen && b !== must && b.lo <= must.lo && b.hi >= must.lo) continue;
+      const next = [...path, b];
+      const got = seen || b === must;
+      if (b.hi === Infinity) { if (!must || got) best = next; continue; }
+      walk(b.hi + 1, next, got);
+    }
+  };
+  walk(1, [], false);
+  return best;
+}
+
+/**
+ * The fairs for one band of a winning margin.
+ *
+ * The books cut the margin differently (fives, fours, 1-10 / 11+) and several
+ * sell more than one cut inside the same market, so there is no one set of
+ * outcomes to take the margin out of. But "Knicks by 1-5" is the same event
+ * whichever ladder it sits in. So for each book that prices that exact band, a
+ * whole market is assembled from ITS OWN bands: the fewest that cover every
+ * margin for each team, running through the bet's band, plus the draw where it
+ * sells one. That set has one winner, so it de-vigs the usual way, and the
+ * books are averaged on the one outcome they share.
+ */
+export function marginFairs(rows, wantKey, { field = 'current_price' } = {}) {
+  if (!rows?.length || !wantKey) return NONE;
+  const perBook = new Map();
+  for (const [book, prices] of booksByKey(rows.filter((r) => !r.is_lay), field)) {
+    if (!prices.has(wantKey)) continue;
+    const bands = [];
+    let draw = null;
+    for (const [k, p] of prices) {
+      const m = marginOf({ normalized_selection: k });
+      if (!m) continue;
+      if (m.team == null) draw = p; else bands.push({ ...m, key: k, p });
+    }
+    const teams = [...new Set(bands.map((b) => b.team))];
+    const mine = bands.find((b) => b.key === wantKey);
+    if (!mine || teams.length !== 2) continue;
+    const a = cover(bands.filter((b) => b.team === mine.team), mine);
+    const b = cover(bands.filter((x) => x.team !== mine.team));
+    if (!a || !b) continue;
+    let total = draw ? 1 / draw : 0;
+    for (const x of [...a, ...b]) total += 1 / x.p;
+    const n = a.length + b.length + (draw ? 1 : 0);
+    if (total < 1 || total > Math.min(1.9, 1 + 0.2 * n)) continue;
+    perBook.set(book, { prob: 1 / mine.p / total, overround: total });
+  }
+  return blendOf(perBook);
+}
