@@ -291,14 +291,28 @@ const DNB_SPORTS = new Set(['soccer', 'cricket']);
  * outcome. The word test stays as the fallback for a selection that is not a
  * team name as written ("Flamengo (+2.5)" on a handicap).
  */
-function swiftSide(name, ev) {
+function swiftSide(name, ev, home, away) {
   const n = norm(name).replace(/\s*\([^)]*\)\s*$/, '').trim();
-  for (const t of ev?.teams ?? []) {
-    if (!t?.name || norm(t.name) !== n) continue;
-    const pos = String(t.team_position ?? '').toLowerCase();
-    if (pos === 'home') return 1;
-    if (pos === 'away') return 2;
-  }
+  const teams = (ev?.teams ?? []).filter((t) => t?.name);
+  const mine = teams.find((t) => norm(t.name) === n);
+  if (!mine) return null;
+  /*
+   * Which of OUR sides that team is, not which side Swiftbet lists it on. The
+   * two disagree whenever Swiftbet has the game the other way round: Drake v
+   * Davidson is "Davidson Wildcats vs Drake Bulldogs" there, so reading its
+   * Home as our home put Drake's 2.45 against every other book's Davidson.
+   * The team's own name decides; failing that, the other team's does (it is
+   * whichever side its partner is not); Swiftbet's position is the last
+   * resort, for a pair neither of whose names we can place.
+   */
+  const own = sideOfName(mine.name, home, away);
+  if (own === 1 || own === 2) return own;
+  const other = teams.find((t) => t !== mine);
+  const theirs = other ? sideOfName(other.name, home, away) : null;
+  if (theirs === 1 || theirs === 2) return 3 - theirs;
+  const pos = String(mine.team_position ?? '').toLowerCase();
+  if (pos === 'home') return 1;
+  if (pos === 'away') return 2;
   return null;
 }
 
@@ -329,7 +343,7 @@ function swiftRows(ev, { home, away, sport }) {
       const sName = String(s?.name ?? '');
       // "Sesi SP/Franca BC" has a slash and is a team; the combo test only
       // applies to a selection that is not one of the event's own teams.
-      if (COMBO_SELECTION.test(sName) && swiftSide(sName, ev) == null) continue;
+      if (COMBO_SELECTION.test(sName) && swiftSide(sName, ev, home, away) == null) continue;
       // A result-and-total double ("Cádiz and Over +1.5", "Draw and Under
       // +2.5") is two legs, not a team total: the "Over 1.5" in it parsed as
       // one, and 306 of every 1,470 of our prices were rows of a market no
@@ -349,7 +363,7 @@ function swiftRows(ev, { home, away, sport }) {
         dc ? dc.outcomeNo
         : p.kind === 'total' ? (p.side === 'over' ? 1 : 2)
         : p.kind === 'btts' ? (/^yes$/i.test(p.name ?? '') ? 1 : /^no$/i.test(p.name ?? '') ? 2 : null)
-        : swiftSide(sName, ev) ?? sideOfName(p.name || sName, home, away);
+        : swiftSide(sName, ev, home, away) ?? sideOfName(p.name || sName, home, away);
       if (outcomeNo == null) continue;
       const marketId = threeWayApplies(sport, hasDraw)
         ? (p.marketIds.find((id) => id.endsWith('_3way')) ?? p.marketIds[0])
