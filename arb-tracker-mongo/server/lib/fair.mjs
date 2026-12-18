@@ -359,3 +359,22 @@ export function marginFairs(rows, wantKey, { field = 'current_price' } = {}) {
   }
   return blendOf(perBook);
 }
+
+/**
+ * Whether a fair is contradicted by the prices it is meant to explain.
+ *
+ * A fair is a price with the margin taken out, so it is LONGER than what the
+ * books pay. One that comes out shorter than the median of three or more
+ * books' prices on the same outcome is not a view of the market, it is a
+ * fault in what it was built from: Stephon Castle over 9.5 assists closed at
+ * about 2.70 with nine books, and the only two that had closed both sides
+ * (the two a fair can be built from) gave 1.86, their closes taken before the
+ * line moved. Shown, that is every bet at the market price reading as 45%
+ * over the odds. Two per cent of slack, for honest disagreement.
+ */
+export function contradicted(fair, prices) {
+  const ps = (prices ?? []).filter((p) => p > 1).sort((a, b) => a - b);
+  if (fair == null || ps.length < 3) return false;
+  const mid = ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2;
+  return fair < mid * 0.98;
+}

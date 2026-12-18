@@ -5,7 +5,7 @@ import { betInstant } from './bets.mjs';
 // From betVocab, not bets.mjs: these three are read at module load, and
 // reading them through the cycle left them undefined. See betVocab.mjs.
 import { COUNTER_ENTRY, SATELLITE_SKEW_MS, VOID_BET } from './betVocab.mjs';
-import { fairsFor, fieldFairs, groupKey, marginFairs, outcomeKey } from './fair.mjs';
+import { contradicted, fairsFor, fieldFairs, groupKey, marginFairs, outcomeKey } from './fair.mjs';
 
 /**
  * The bet ticker: the latest single bets across every brand, side by side with
@@ -2447,9 +2447,14 @@ async function pricesFor(bets, byEventId, fixtures, timings, { closing = false }
         if (f.fairPinnacle != null) b.fairPinnacle = f.fairPinnacle;
         if (f.fairBlend != null) { b.fairBlend = f.fairBlend; b.fairBooks = f.fairBooks; }
       }
+      // A fair shorter than what the books are paying is thrown out, and
+      // the estimate below gets its turn: see `contradicted`.
+      const offered = [...best.values()];
+      if (contradicted(b.fairBlend, offered)) { delete b.fairBlend; delete b.fairBooks; }
+      if (contradicted(b.fairPinnacle, offered)) delete b.fairPinnacle;
       if (b.fairBlend == null && playerRows && !w.scorer) {
         const est = estimatedPropFair(hits, playerRows, priceField);
-        if (est) {
+        if (est && !contradicted(est.fair, offered)) {
           b.fairBlend = est.fair;
           b.fairBooks = est.books;
           b.fairEstimated = true;
