@@ -83,7 +83,7 @@ const words = (s) => {
  * swiftbet "Boston Celtics -2.5" for "Boston Celtics" — and a symmetric test
  * matched a player to his own team.
  */
-function sideOfName(name, home, away) {
+export function sideOfName(name, home, away) {
   const n = words(name);
   if (!n.size) return null;
   const fits = (team) => {
@@ -102,6 +102,61 @@ function sideOfName(name, home, away) {
   if (h) return 1;
   if (a) return 2;
   return null;
+}
+
+/**
+ * Whether a brand lists the game the other way round from us.
+ *
+ * `pairs` is what the brand says: [{ name, side }] with side 1 for its home
+ * and 2 for its away. Each name that can be placed on one of OUR teams votes,
+ * and the brand's order is crossed when more of them land on the other side
+ * than on their own. True means "its home is our away": anything that reads a
+ * brand's Home/Away label has to be turned round. No evidence reads as not
+ * crossed, which is the brand's word taken as it stands.
+ *
+ * Every read of a brand's own home/away goes through this. Swiftbet lists
+ * neutral-site college games in its own order (Drake v Davidson was Davidson
+ * v Drake there) and Mybet has had St Louis as home for a game in Utah, and
+ * each time the label was trusted one team's price went on the other's row.
+ */
+export function brandCrossed(pairs, home, away) {
+  let straight = 0;
+  let crossed = 0;
+  for (const p of pairs ?? []) {
+    if (p?.side !== 1 && p?.side !== 2) continue;
+    const ours = sideOfName(p.name, home, away);
+    if (ours !== 1 && ours !== 2) continue;
+    if (ours === p.side) straight++; else crossed++;
+  }
+  return crossed > straight;
+}
+
+/**
+ * The last check before a brand's rows leave here: a row whose selection
+ * names one of the two teams must be on that team's outcome.
+ *
+ * Whatever put it there, a price on the other team's row is worse than no
+ * price: it reads as a 50% over on the arb tracker and as a wrong favourite
+ * on the event page. Such a row is dropped and logged, so a new way of
+ * getting a side wrong shows up as a gap and a log line, not as a wrong price.
+ * Totals, yes/no markets and double chances name no single team and pass.
+ */
+function dropWrongSides(rows, home, away, fixtureId) {
+  if (!home || !away) return rows;
+  const bad = [];
+  const kept = rows.filter((r) => {
+    if (r.outcome_no !== 1 && r.outcome_no !== 2) return true;
+    if (/double_chance|total|btts|odd_even/.test(String(r.market_id ?? ''))) return true;
+    const named = sideOfName(r.selection ?? '', home, away);
+    if ((named !== 1 && named !== 2) || named === r.outcome_no) return true;
+    bad.push(r);
+    return false;
+  });
+  if (bad.length) {
+    const eg = bad[0];
+    console.warn(`[brand-sides] ${fixtureId}: dropped ${bad.length} row(s) on the wrong team, e.g. ${eg.sportsbook} ${eg.market_id} "${eg.selection}" as outcome ${eg.outcome_no}`);
+  }
+  return kept;
 }
 
 /**
@@ -642,10 +697,11 @@ function lineOf(sel) {
 }
 
 /** HOME/AWAY/DRAW and OVER/UNDER, in the grid's outcome numbering. */
-function outcomeOfRole(role, sel, home, away) {
+function outcomeOfRole(role, sel, home, away, crossed = false) {
   const r = String(role ?? '');
-  if (r.endsWith('_HOME')) return 1;
-  if (r.endsWith('_AWAY')) return 2;
+  // The book's home is ours unless it lists the game the other way round.
+  if (r.endsWith('_HOME')) return crossed ? 2 : 1;
+  if (r.endsWith('_AWAY')) return crossed ? 1 : 2;
   if (r.endsWith('_DRAW') || r.endsWith('_TIE')) return 3;
   if (r.endsWith('_OVER')) return 1;
   if (r.endsWith('_UNDER')) return 2;
@@ -735,8 +791,16 @@ async function mybetMarketRows(eventId, { home, away, sport }, moves = new Map()
   return mybetRowsFromDocs(docs, { home, away, sport }, moves);
 }
 
+/** Mybet's home/away roles beside the team each one names, for brandCrossed. */
+export const mybetRolePairs = (docs) =>
+  (docs ?? []).flatMap((d) => (d.selections ?? []).map((x) => {
+    const r = String(x?.role ?? '');
+    return { name: x?.name, side: r.endsWith('_HOME') ? 1 : r.endsWith('_AWAY') ? 2 : null };
+  }));
+
 function mybetRowsFromDocs(docs, { home, away, sport }, moves = new Map()) {
   const out = [];
+  const crossed = brandCrossed(mybetRolePairs(docs), home, away);
   for (const d of docs) {
     /*
      * The winning margins, onto the rows the other books' margins are on.
@@ -788,7 +852,7 @@ function mybetRowsFromDocs(docs, { home, away, sport }, moves = new Map()) {
         }
         if (!band) continue;
         const teamText = name.replace(/\s+(by\b.*|\d.*)$/i, '');
-        const side = sideOfName(teamText, home, away) ?? outcomeOfRole(sel.role, sel, home, away);
+        const side = sideOfName(teamText, home, away) ?? outcomeOfRole(sel.role, sel, home, away, crossed);
         if (side !== 1 && side !== 2) continue;
         const team = side === 1 ? home : away;
         out.push(row({
@@ -884,7 +948,7 @@ function mybetRowsFromDocs(docs, { home, away, sport }, moves = new Map()) {
       const dc = base === 'double_chance' ? doubleChance(sel?.name, home, away) : null;
       const outcomeNo = dc ? dc.outcomeNo :
         (/moneyline|spread/.test(base) ? sideOfName(sel?.name ?? '', home, away) : null) ??
-        outcomeOfRole(sel.role, sel, home, away);
+        outcomeOfRole(sel.role, sel, home, away, crossed);
       if (outcomeNo == null) continue;
       out.push(row({
         book: MYBET_BOOK,
@@ -1014,12 +1078,12 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}, { hist
     const covered = new Set(fromEvent.map((r) => `${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
     const extra = book.filter((r) => !covered.has(`${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
 
-    return [
+    return dropWrongSides([
       // A suspension means nothing on a closing price.
       ...(swiftEv ? swiftRows(swiftEv, { home, away, sport }).map((r) => (swiftClosed ? { ...r, status: null } : r)) : []),
       ...fromEvent,
       ...extra,
-    ];
+    ], home, away, fixtureId);
   } catch {
     return [];
   }

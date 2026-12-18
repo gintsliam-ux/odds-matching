@@ -2,7 +2,7 @@ import { apiPropOdds, apiPropClose } from './sportApi.mjs';
 import { betsConfigured, mybetDb, betsDb } from './betsMongo.mjs';
 import { coll } from './mongo.mjs';
 import { playerStats, mirrorFixtureDoc } from './queries.mjs';
-import { mybetStateOf, swiftSuspended } from './brandOdds.mjs';
+import { brandCrossed, mybetRolePairs, mybetStateOf, swiftSuspended } from './brandOdds.mjs';
 
 /*
  * The markets the brands take bets on, in the order the tab lists them. The
@@ -100,6 +100,14 @@ async function mybetPropRows(fixtureId) {
       .project({ _id: 0, market_type_code: 1, display_order: 1, betting_status: 1, display_status: 1, 'selections.name': 1, 'selections.role': 1, 'selections.betting_status': 1, 'selections.display_status': 1, 'selections.products.FixedWin.price': 1 })
       .toArray();
     const out = [];
+    // The book's home and away beside the teams they name, so the caller can
+    // tell when it lists the game the other way round (see brandCrossed).
+    out.pairs = mybetRolePairs(await db.collection('markets')
+      .find({ generationwebEventId: String(link.gutsy_event_id), 'selections.role': { $regex: '_(HOME|AWAY)$' }, market_type_code: { $nin: Object.keys(MYBET_PROP) } })
+      .project({ _id: 0, 'selections.name': 1, 'selections.role': 1 })
+      .limit(6)
+      .toArray()
+      .catch(() => []));
     for (const d of docs) {
       const def = MYBET_PROP[d.market_type_code];
       const rung = mybetRung(def, d.display_order);
@@ -204,7 +212,7 @@ async function swiftPropRows(fixtureId) {
     if (!db) return [];
     const ev = await db.collection('events').findOne(
       { _id: String(link.gutsy_event_id) },
-      { projection: { 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1, 'markets.selections.status': 1, 'markets.selections.prop.team_side': 1 } },
+      { projection: { 'teams.name': 1, 'teams.team_position': 1, 'teams.players.name': 1, 'markets.name': 1, 'markets.status': 1, 'markets.selections.name': 1, 'markets.selections.odds': 1, 'markets.selections.status': 1, 'markets.selections.prop.team_side': 1 } },
     );
     if (!ev) return [];
     const sideOf = new Map();
@@ -213,6 +221,8 @@ async function swiftPropRows(fixtureId) {
       if (side) for (const p of t.players ?? []) if (p?.name) sideOf.set(nameKey(p.name), side);
     }
     const out = [];
+    // Swiftbet's home and away by name, for the caller to check against ours.
+    out.pairs = (ev.teams ?? []).map((t) => ({ name: t.name, side: /^home$/i.test(t.team_position ?? '') ? 1 : /^away$/i.test(t.team_position ?? '') ? 2 : null }));
     for (const m of ev.markets ?? []) {
       for (const sel of m.selections ?? []) {
         const r = swiftParse(m.name, sel.name);
@@ -344,6 +354,15 @@ export async function propsForFixture(fixtureId, { closed = false, league = 'NBA
   // Mybet beside them, on the players the books already list. Its roles are
   // also the one place a player's team is stated before the game is played.
   const [mybet, sides, swift, fxDoc] = await extras;
+  /*
+   * A brand's "home" is its own. Where it lists the game the other way round
+   * from the fixture, its players' sides are turned round before anything
+   * reads them, or each squad is drawn under the other team's name.
+   */
+  for (const list of [swift, mybet]) {
+    if (!brandCrossed(list.pairs, fxDoc?.home_team, fxDoc?.away_team)) continue;
+    for (const r of list) if (r.side) r.side = r.side === 'home' ? 'away' : 'home';
+  }
   // Swiftbet the same way, both sides of its over/unders. Its event stops
   // carrying markets once the game starts, so it is a pre-start column.
   let swiftN = 0;
