@@ -719,9 +719,9 @@ export default function App() {
    */
   const [prices, setPrices] = useState<Map<string, H2HPrices>>(new Map());
   // What is riding on each game, for the strip across the top. Our own
-  // position, so admins only, as on the server.
+  // position, so admin and trading only, as on the server.
   const [openLiability, setOpenLiability] = useState<Map<string, OpenLiability>>(new Map());
-  const seesLiability = caps.bets && user?.role === 'admin';
+  const seesLiability = caps.bets && (user?.role === 'admin' || user?.role === 'trading');
   useEffect(() => {
     if (!seesLiability) return;
     let cancelled = false;

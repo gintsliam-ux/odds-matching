@@ -533,9 +533,6 @@ const ADMIN_ONLY = new Set([
   // the book's position, bet by bet. That is a trading-desk view, not a
   // support one.
   'GET /api/pending',
-  // The same: what we stand to pay on a game, bet by bet.
-  'GET /api/liability',
-  'GET /api/liability/board',
 ]);
 
 /**
@@ -571,7 +568,10 @@ const BOARD_ONLY = [
 
 /** Trading: the board, plus the bet ticker it lives on. */
 // The arb tracker is trading's as well as the desk's: current prices only, no history.
-const TRADING_ALLOWED = new Set([...BOARD_ONLY, 'GET /api/ticker', 'GET /api/arbs']);
+// And our position on a game (the Liability tab and the strip's line): the
+// desk that prices the game is the one that needs to know what is riding on it.
+// Support does not get it.
+const TRADING_ALLOWED = new Set([...BOARD_ONLY, 'GET /api/ticker', 'GET /api/arbs', 'GET /api/liability', 'GET /api/liability/board']);
 
 /**
  * Support: the same board and nothing else — no ticker.

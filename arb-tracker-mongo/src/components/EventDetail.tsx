@@ -256,7 +256,9 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
    * the capabilities route.
    */
   const canHover = caps.priceHistory;
-  const isAdmin = useAuth().user?.role === 'admin';
+  // Admin and trading; support does not see our position. As on the server.
+  const role = useAuth().user?.role;
+  const isAdmin = role === 'admin' || role === 'trading';
 
 
   // Adjusting state during render (rather than in an effect) is React's own
@@ -274,7 +276,7 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
     // The leagues the props collectors keep. NBL is Australia's: the Czech
     // league of the same name has no player markets, and shows the empty state.
     ...(['NBA', 'NFL', 'NBL', 'Euroleague'].includes(event.league?.name ?? '') && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
-    // Our own position on the game: admin only, as on the server.
+    // Our own position on the game: admin and trading, as on the server.
     ...(caps.bets && isAdmin && !future ? [{ key: 'liability' as const, label: 'Liability' }] : []),
     ...(caps.bets ? [{ key: 'bets' as const, label: 'Bets' }] : []),
     ...(caps.mapping ? [{ key: 'details' as const, label: 'Details' }] : []),
