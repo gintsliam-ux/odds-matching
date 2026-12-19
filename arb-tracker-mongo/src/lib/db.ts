@@ -671,6 +671,54 @@ export interface FixtureBets {
 export const fetchBets = (fixtureId: string): Promise<FixtureBets> =>
   apiGet<FixtureBets>(`/api/bets?fixtureId=${encodeURIComponent(fixtureId)}`);
 
+/* --------------------------------------------------------------- liability */
+
+/** Money on, and what it does to us. Every result is the book's: minus is a payout. */
+export interface LiabilityTotals {
+  bets: number;
+  stake: number;
+  /** What the open bets pay beyond their stakes if every one of them won. */
+  toPay: number;
+  open: number;
+  openStake: number;
+  settledPl: number;
+  /** The open bets judged on the score now. */
+  standing: number;
+  /** The part of `standing` that can no longer change. */
+  locked: number;
+  undecidedStake: number;
+}
+export interface LiabilitySelection { label: string; bets: number; stake: number; toPay: number; brands: Record<string, number> }
+export interface LiabilityBet {
+  id: string; brand: string; user: string | null; placedAt: string | null; market: string | null; selection: string | null;
+  stake: number; price: number; toPay: number; bonus: boolean; kind: 'single' | 'multi';
+  /** won/lost/void are settled (the CUSTOMER's result); the rest are the score now. */
+  state: 'won' | 'lost' | 'void' | 'winning' | 'losing' | 'landed' | 'gone' | 'push' | 'alive' | null;
+}
+export interface Liability {
+  configured: boolean;
+  generatedAt?: string;
+  fixture?: { home: string | null; away: string | null; sport: string | null; status: string | null; isLive: boolean; finished: boolean; homeScore: number | null; awayScore: number | null; hasScore: boolean };
+  total?: LiabilityTotals;
+  brands?: (LiabilityTotals & { brand: string })[];
+  /** Head-to-head bets only: our result on each of the three results. */
+  result?: { home: number; draw: number; away: number; bets: number } | null;
+  markets?: { group: string; bets: number; stake: number; toPay: number; selections: LiabilitySelection[] }[];
+  /** Our result at each final margin, home minus away. */
+  marginCurve?: { m: number; pl: number }[];
+  worst?: { m: number; pl: number } | null;
+  best?: { m: number; pl: number } | null;
+  totalCurve?: { t: number; pl: number }[];
+  /** Open bets no scenario can read: a half, a scorer, a market we cannot parse. */
+  unread?: { bets: number; stake: number; toPay: number };
+  multis?: { bets: number; stake: number; toPay: number; open: number; openStake?: number; alive: number; aliveStake: number; aliveToPay: number; dead: number; deadStake: number; settledPl: number };
+  bigBets?: LiabilityBet[];
+}
+
+/** Our position on one fixture. Admin only; see server/lib/liability.mjs. */
+export const fetchLiability = (fixtureId: string): Promise<Liability> =>
+  apiGet<Liability>(`/api/liability?fixtureId=${encodeURIComponent(fixtureId)}`);
+
 /* ------------------------------------------------------------ capabilities */
 
 /**

@@ -19,6 +19,7 @@ import { arbTracker } from './arbs.mjs';
 import { delayedSettlements, lateBets } from './exposure.mjs';
 import { apiHealth } from './sportApi.mjs';
 import { betsForFixture } from './bets.mjs';
+import { liabilityFor } from './liability.mjs';
 import { propHistory, propsForFixture } from './props.mjs';
 import {
   addTabCompetition, clearTournamentMapping, saveTabMapping, saveTournamentMapping,
@@ -186,6 +187,15 @@ const ROUTES = {
       return attachEm(core);
     }
     return cached('pending', 30_000, pendingBets, { maxStaleMs: 60_000 });
+  },
+
+  // Our position on one fixture: see liability.mjs. Over the Bets tab's own
+  // cached read, so opening both costs the bets cluster one query.
+  'GET /api/liability': async (url) => {
+    const id = url.searchParams.get('fixtureId') ?? '';
+    if (!id || isFutureId(id)) return { configured: false };
+    return cached(`liability:${id}`, 10_000, async () =>
+      liabilityFor(id, { bets: await cached(`bets:${id}`, TTL.bets, () => betsForFixture(id)) }), { maxStaleMs: 30_000 });
   },
 
   'GET /api/bets': async (url) => {
@@ -430,6 +440,7 @@ function unavailable(feature) {
  */
 const MIRROR_SERVES = new Set([
   'GET /api/bets',
+  'GET /api/liability',
   'GET /api/ticker',
   'GET /api/settlement',
   'GET /api/late-bets',
@@ -455,6 +466,7 @@ const MIRROR_SERVES = new Set([
 /** Routes whose data only exists on the Mongo source, and why. */
 const MONGO_ONLY = {
   'GET /api/bets': 'bets',
+  'GET /api/liability': 'bets',
   'GET /api/ticker': 'the bet feed',
   'GET /api/settlement': 'the bet feed',
   'GET /api/late-bets': 'the bet feed',
@@ -516,6 +528,8 @@ const ADMIN_ONLY = new Set([
   // the book's position, bet by bet. That is a trading-desk view, not a
   // support one.
   'GET /api/pending',
+  // The same: what we stand to pay on a game, bet by bet.
+  'GET /api/liability',
 ]);
 
 /**

@@ -71,7 +71,7 @@ interface Page {
 }
 
 /** A line of a card; `needs` names what the account must have for it to apply. */
-type Need = 'history' | 'bets' | 'mapping';
+type Need = 'history' | 'bets' | 'mapping' | 'admin';
 type Point = string | { text: string; needs: Need };
 
 const PAGES: Page[] = [
@@ -93,6 +93,7 @@ const PAGES: Page[] = [
       { text: 'Hover a price to see how it has moved.', needs: 'history' },
       'Props (NBA, NFL, NBL, Euroleague): each player\'s lines across the books, with Swiftbet and Mybet beside them.',
       { text: 'Bets: the bets our brands have taken on this fixture.', needs: 'bets' },
+      { text: 'Liability: what we stand to win or lose on the game. How much is on at each book, our result at every final margin and total, how it stands on the score right now, where the money sits by selection, and the biggest bets. Green is ours to keep, red is ours to pay.', needs: 'admin' },
       'Stats (NBA and NFL): the box score.',
       { text: 'Under Bets on the Stats tab, the player bets sit beside the stat they need. A green row has beaten its line; a grey row is a player who did not take the field, so the bet should be void.', needs: 'bets' },
       { text: 'Details: which brand events and ids this fixture is joined to.', needs: 'mapping' },
@@ -241,7 +242,7 @@ export default function ContentsPage() {
   };
   const pages = PAGES.filter(allowed);
   const admin = role === 'admin';
-  const has: Record<Need, boolean> = { history: caps.priceHistory, bets: caps.bets, mapping: caps.mapping };
+  const has: Record<Need, boolean> = { history: caps.priceHistory, bets: caps.bets, mapping: caps.mapping, admin: admin && caps.bets };
   const lines = (p: Page) =>
     p.points.flatMap((pt) => (typeof pt === 'string' ? [pt] : has[pt.needs] ? [pt.text] : []));
   const note = (p: Page) =>

@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 
-export type EventTab = 'markets' | 'props' | 'bets' | 'details' | 'stats';
+export type EventTab = 'markets' | 'props' | 'bets' | 'liability' | 'details' | 'stats';
 
 interface TabDef {
   key: EventTab;

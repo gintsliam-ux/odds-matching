@@ -25,6 +25,8 @@ import { EventTabs, SubTabs, type EventTab, type SubTab } from './EventTabs';
 import { EventStatsPanel } from './EventStatsPanel';
 import { EventDetailsPanel } from './EventDetailsPanel';
 import { BetsPanel } from './BetsPanel';
+import { LiabilityPanel } from './LiabilityPanel';
+import { useAuth } from '../lib/useAuth';
 import { PropsPanel } from './PropsPanel';
 import { useCapabilities } from '../lib/capabilitiesContext';
 import { useTabParam, useTidyEventQuery, useViewParam } from '../lib/urlState';
@@ -254,6 +256,7 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
    * the capabilities route.
    */
   const canHover = caps.priceHistory;
+  const isAdmin = useAuth().user?.role === 'admin';
 
 
   // Adjusting state during render (rather than in an effect) is React's own
@@ -272,6 +275,8 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
     // league of the same name has no player markets, and shows the empty state.
     ...(['NBA', 'NFL', 'NBL', 'Euroleague'].includes(event.league?.name ?? '') && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
     ...(caps.bets ? [{ key: 'bets' as const, label: 'Bets' }] : []),
+    // Our own position on the game: admin only, as on the server.
+    ...(caps.bets && isAdmin && !future ? [{ key: 'liability' as const, label: 'Liability' }] : []),
     ...(caps.mapping ? [{ key: 'details' as const, label: 'Details' }] : []),
     /*
      * NBA and NFL only — `player_stats` carries those two and nothing else, so
@@ -458,6 +463,17 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
             home={{ name: home, logo: event.homeLogo, country: event.homeCountry }}
             away={{ name: away, logo: event.awayLogo, country: event.awayCountry }}
           />
+        </div>
+      )}
+
+      {tab === 'liability' && (
+        <div
+          role="tabpanel"
+          id="panel-liability"
+          aria-labelledby="tab-liability"
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <LiabilityPanel fixtureId={event.id} live={status === 'live'} />
         </div>
       )}
 
