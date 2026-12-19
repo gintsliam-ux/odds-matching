@@ -361,6 +361,37 @@ export function marginFairs(rows, wantKey, { field = 'current_price' } = {}) {
 }
 
 /**
+ * An ESTIMATED prop fair, corrected against what players actually did.
+ *
+ * The estimate borrows a book's margin from its nearest line priced both ways
+ * and assumes it holds at a line priced one way. It does not: books load an
+ * alternate ladder harder the longer the price. Every over the feed estimated
+ * a fair for on 200 finished NBA games (210,000 lines, 19 Dec 2026) was
+ * settled off the box score. Backed at the estimated fair they returned +2%
+ * under 2.00, -8% at 3 to 5, -20% at 5 to 10 and -45% at 10 and over: the
+ * fair says a long shot lands far more often than it does.
+ *
+ * So the stated chance is passed through a curve in its log-odds, fitted on
+ * those results: logit(p) = A + B x + C min(0, x)^2 with x = logit(1 / fair).
+ * Checked on games it was not fitted on, backing at the fair went from -12.5%
+ * to +1.3%. It turns 4.00 into 4.42, 7.00 into 8.89 and 12 into about 18, and
+ * leaves a price under 2.00 within two per cent of where it was.
+ *
+ * Fitted on NBA overs. Used for every estimated prop fair, the same mistake
+ * being made the same way in the other leagues, where it is unmeasured.
+ * scripts/calibrate-prop-fairs.mjs in the site repo refits and rechecks it.
+ */
+const EST_CURVE = [0.0098, 1.0793, -0.0441];
+export function correctEstimated(fair) {
+  if (!(fair > 1)) return fair;
+  const q = Math.min(0.999, Math.max(0.001, 1 / fair));
+  const x = Math.log(q / (1 - q));
+  const neg = Math.min(0, x);
+  const p = 1 / (1 + Math.exp(-(EST_CURVE[0] + EST_CURVE[1] * x + EST_CURVE[2] * neg * neg)));
+  return p > 0 && p < 1 ? 1 / p : fair;
+}
+
+/**
  * Whether a fair is contradicted by the prices it is meant to explain.
  *
  * A fair is a price with the margin taken out, so it is LONGER than what the

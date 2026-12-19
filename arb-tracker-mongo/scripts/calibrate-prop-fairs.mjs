@@ -66,7 +66,7 @@ for (const f of fixtures) {
     const v = p ? STAT[r.market_name](p) : null;
     if (v == null || v === r.line) continue; // did not play, or a push
     const prices = rows.filter((x) => x.outcome_no === 1 && x.market_name === r.market_name && x.line === r.line && (x.normalized_selection ?? x.selection) === (r.normalized_selection ?? r.selection) && !['tab', 'swiftbet', 'mybet'].includes(x.sportsbook)).map((x) => Number(x.close_price)).filter((x) => x > 1).sort((a, b) => a - b);
-    samples.push({ game: used, tier: r.blend_tier === 'estimated' ? 'estimated' : 'two-sided', fair: Number(r.fair_blend), won: v > r.line ? 1 : 0, median: prices[Math.floor(prices.length / 2)] ?? null, best: prices[prices.length - 1] ?? null });
+    samples.push({ game: used, tier: r.blend_tier === 'estimated' ? 'estimated' : 'two-sided', fair: Number(r.fair_blend), raw: Number(r.fair_uncorrected ?? r.fair_blend), won: v > r.line ? 1 : 0, median: prices[Math.floor(prices.length / 2)] ?? null, best: prices[prices.length - 1] ?? null });
   }
 }
 

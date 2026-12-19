@@ -5,7 +5,7 @@ import { betInstant } from './bets.mjs';
 // From betVocab, not bets.mjs: these three are read at module load, and
 // reading them through the cycle left them undefined. See betVocab.mjs.
 import { COUNTER_ENTRY, SATELLITE_SKEW_MS, VOID_BET } from './betVocab.mjs';
-import { contradicted, fairsFor, fieldFairs, groupKey, marginFairs, outcomeKey } from './fair.mjs';
+import { contradicted, correctEstimated, fairsFor, fieldFairs, groupKey, marginFairs, outcomeKey } from './fair.mjs';
 
 /**
  * The bet ticker: the latest single bets across every brand, side by side with
@@ -2555,7 +2555,8 @@ function estimatedPropFair(hits, playerRows, field) {
   }
   if (books < 2) return null;
   const prob = sum / books;
-  return prob > 0 && prob < 1 ? { fair: Math.round((1 / prob) * 1000) / 1000, books } : null;
+  // Corrected against results: see correctEstimated in fair.mjs.
+  return prob > 0 && prob < 1 ? { fair: Math.round(correctEstimated(1 / prob) * 1000) / 1000, books } : null;
 }
 
 /* -------------------------------------------------------------------- feed */
