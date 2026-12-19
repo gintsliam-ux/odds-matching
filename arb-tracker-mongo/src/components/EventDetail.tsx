@@ -271,11 +271,11 @@ export function EventDetail({ event, now, markets, books, loading, future = fals
 
   const tabs = [
     { key: 'markets' as const, label: 'Markets', badge: markets.length || null },
-    // Our own position on the game: admin only, as on the server.
-    ...(caps.bets && isAdmin && !future ? [{ key: 'liability' as const, label: 'Liability' }] : []),
     // The leagues the props collectors keep. NBL is Australia's: the Czech
     // league of the same name has no player markets, and shows the empty state.
     ...(['NBA', 'NFL', 'NBL', 'Euroleague'].includes(event.league?.name ?? '') && !future ? [{ key: 'props' as const, label: 'Props' }] : []),
+    // Our own position on the game: admin only, as on the server.
+    ...(caps.bets && isAdmin && !future ? [{ key: 'liability' as const, label: 'Liability' }] : []),
     ...(caps.bets ? [{ key: 'bets' as const, label: 'Bets' }] : []),
     ...(caps.mapping ? [{ key: 'details' as const, label: 'Details' }] : []),
     /*
