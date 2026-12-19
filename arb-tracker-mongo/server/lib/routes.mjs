@@ -19,7 +19,7 @@ import { arbTracker } from './arbs.mjs';
 import { delayedSettlements, lateBets } from './exposure.mjs';
 import { apiHealth } from './sportApi.mjs';
 import { betsForFixture } from './bets.mjs';
-import { liabilityFor } from './liability.mjs';
+import { liabilityFor, openByFixture } from './liability.mjs';
 import { propHistory, propsForFixture } from './props.mjs';
 import {
   addTabCompetition, clearTournamentMapping, saveTabMapping, saveTournamentMapping,
@@ -191,6 +191,9 @@ const ROUTES = {
 
   // Our position on one fixture: see liability.mjs. Over the Bets tab's own
   // cached read, so opening both costs the bets cluster one query.
+  // Open singles on every fixture, for the strip across the top of the board.
+  'GET /api/liability/board': () => cached('liability:board', 30_000, openByFixture, { maxStaleMs: 120_000 }),
+
   'GET /api/liability': async (url) => {
     const id = url.searchParams.get('fixtureId') ?? '';
     if (!id || isFutureId(id)) return { configured: false };
@@ -441,6 +444,7 @@ function unavailable(feature) {
 const MIRROR_SERVES = new Set([
   'GET /api/bets',
   'GET /api/liability',
+  'GET /api/liability/board',
   'GET /api/ticker',
   'GET /api/settlement',
   'GET /api/late-bets',
@@ -467,6 +471,7 @@ const MIRROR_SERVES = new Set([
 const MONGO_ONLY = {
   'GET /api/bets': 'bets',
   'GET /api/liability': 'bets',
+  'GET /api/liability/board': 'bets',
   'GET /api/ticker': 'the bet feed',
   'GET /api/settlement': 'the bet feed',
   'GET /api/late-bets': 'the bet feed',
@@ -530,6 +535,7 @@ const ADMIN_ONLY = new Set([
   'GET /api/pending',
   // The same: what we stand to pay on a game, bet by bet.
   'GET /api/liability',
+  'GET /api/liability/board',
 ]);
 
 /**

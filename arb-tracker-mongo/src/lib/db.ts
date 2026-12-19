@@ -719,6 +719,13 @@ export interface Liability {
 export const fetchLiability = (fixtureId: string): Promise<Liability> =>
   apiGet<Liability>(`/api/liability?fixtureId=${encodeURIComponent(fixtureId)}`);
 
+/** Open singles on one fixture: how many, the stake, and what they pay beyond it if all won. */
+export interface OpenLiability { bets: number; stake: number; toPay: number }
+
+/** Open singles on every fixture, for the strip across the top. Admin only. */
+export const fetchBoardLiability = (): Promise<Map<string, OpenLiability>> =>
+  apiGet<{ fixtures?: Record<string, OpenLiability> }>('/api/liability/board').then((r) => new Map(Object.entries(r.fixtures ?? {})));
+
 /* ------------------------------------------------------------ capabilities */
 
 /**

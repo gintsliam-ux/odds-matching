@@ -11,6 +11,8 @@ import {
   fetchAllEvents,
   fetchEventsForDay,
   fetchH2HPrices,
+  fetchBoardLiability,
+  type OpenLiability,
   fetchEventById,
   fetchPulse,
   searchEvents,
@@ -445,6 +447,15 @@ export default function App() {
   // sport/league/date pills entirely, so a competitor can be found from
   // wherever the rail happens to be pointing.
   const [query, setQuery] = useState('');
+  // Whether games in play are left out of the rail. Kept on this browser.
+  const [hideLive, setHideLive] = useState(() => {
+    try { return localStorage.getItem('sod.hideLive') === '1'; } catch { return false; }
+  });
+  const toggleHideLive = () =>
+    setHideLive((v) => {
+      try { localStorage.setItem('sod.hideLive', v ? '0' : '1'); } catch { /* a private window */ }
+      return !v;
+    });
   const [searchResults, setSearchResults] = useState<SportEvent[]>([]);
   const [searching, setSearching] = useState(false);
   const searchActive = query.trim().length >= SEARCH_MIN_CHARS;
@@ -606,7 +617,9 @@ export default function App() {
    * sort. It is about `visible` being a stable value between polls.
    */
   const visible = useMemo(() => {
-    const rows = searchActive ? searchHits : filtered;
+    // Hide live: the games still to start, for setting up ahead. A search
+    // shows everything it found whatever the switch says.
+    const rows = searchActive ? searchHits : hideLive ? filtered.filter((e) => rankOf(e) !== STATUS_ORDER.live) : filtered;
     /*
      * Keyed, then sorted on the keys.
      *
@@ -637,7 +650,7 @@ export default function App() {
     if (!activeId || sorted.some((e) => e.id === activeId)) return sorted;
     const open = knownEvents.find((e) => e.id === activeId);
     return open ? [open, ...sorted] : sorted;
-  }, [searchActive, searchHits, filtered, activeId, knownEvents]);
+  }, [searchActive, searchHits, filtered, activeId, knownEvents, hideLive]);
 
   // The top ticker ignores the rail's filters — live now plus everything within
   // the next 24h, finals dropped, live first then soonest to jump.
@@ -705,6 +718,18 @@ export default function App() {
    * does.
    */
   const [prices, setPrices] = useState<Map<string, H2HPrices>>(new Map());
+  // What is riding on each game, for the strip across the top. Our own
+  // position, so admins only, as on the server.
+  const [openLiability, setOpenLiability] = useState<Map<string, OpenLiability>>(new Map());
+  const seesLiability = caps.bets && user?.role === 'admin';
+  useEffect(() => {
+    if (!seesLiability) return;
+    let cancelled = false;
+    const load = () => fetchBoardLiability().then((m) => !cancelled && setOpenLiability(m)).catch(() => {});
+    load();
+    const id = setInterval(load, 30_000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [seesLiability]);
   useEffect(() => {
     let cancelled = false;
     fetchH2HPrices()
@@ -816,6 +841,7 @@ export default function App() {
         events={tickerEvents}
         now={now}
         prices={prices}
+        liability={seesLiability ? openLiability : undefined}
         activeId={activeId}
         onSelect={(event) => goToEvent(event)}
       />
@@ -856,8 +882,22 @@ export default function App() {
             />
           </div>
 
-          <div className="shrink-0 px-3 py-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-            {listHeading}
+          <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+            <span className="min-w-0 truncate">{listHeading}</span>
+            {/* On the heading's own line: no room is taken from the list. */}
+            {!searchActive && (
+              <button
+                type="button"
+                onClick={toggleHideLive}
+                aria-pressed={hideLive}
+                title={hideLive ? 'Games in play are hidden. Click to show them.' : 'Hide the games in play'}
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide transition ${
+                  hideLive ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.04] text-slate-500 hover:text-slate-300'
+                }`}
+              >
+                {hideLive ? 'Live hidden' : 'Hide live'}
+              </button>
+            )}
           </div>
 
           <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">

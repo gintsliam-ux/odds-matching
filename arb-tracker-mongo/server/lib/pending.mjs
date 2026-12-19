@@ -88,7 +88,7 @@ const SETTLED_LIMIT = 8000;
  * market can sit open for months. Bounded anyway, because the cost here is per
  * bet: each one wants a fixture and a price comparison.
  */
-const WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+export const WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const LIMIT = 300;
 
 const num = (v) => {
@@ -101,7 +101,7 @@ const num = (v) => {
 
 const iso = (d) => (d instanceof Date ? d.toISOString() : d ?? null);
 
-async function openSwift(db, since) {
+export async function openSwift(db, since) {
   const rows = await db
     .collection('bets')
     .find({ ...SPORT_SINGLE.bets, bet_status: SWIFT_OPEN, bet_time: { $gte: since } })
@@ -111,7 +111,7 @@ async function openSwift(db, since) {
   return rows.map(mapSwift);
 }
 
-async function openMulti(db, since) {
+export async function openMulti(db, since) {
   const rows = await db
     .collection('multi_bets')
     .find({

@@ -31,6 +31,9 @@ import { betsForFixture } from './bets.mjs';
 import { eventById, playerStats } from './queries.mjs';
 import { parseBetMarket } from './ticker.mjs';
 import { sideOfName } from './brandOdds.mjs';
+import { betsConfigured, betsDb } from './betsMongo.mjs';
+import { coll } from './mongo.mjs';
+import { openMulti, openSwift, WINDOW_MS } from './pending.mjs';
 
 const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -360,4 +363,44 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
     // The biggest tickets by what they could cost, then by stake.
     bigBets: rows.sort((a, b) => b.stake - a.stake).slice(0, 25),
   };
+}
+
+/**
+ * The open singles on every fixture, in one pass: bets, stake and what they
+ * pay beyond their stakes if they all won. For the strip of games across the
+ * top of the board, where a figure a game is all there is room for.
+ *
+ * Two reads of the open bets (the same two the firmers page makes) and one of
+ * the mapping for the events they are on. No multis: a multi's payout is not
+ * one game's, and finding its legs is the slow part of the Bets tab.
+ */
+export async function openByFixture() {
+  if (!betsConfigured) return { configured: false, fixtures: {} };
+  const db = await betsDb();
+  if (!db) return { configured: false, fixtures: {} };
+  const since = new Date(Date.now() - WINDOW_MS);
+  const [swift, multi] = await Promise.all([openSwift(db, since).catch(() => []), openMulti(db, since).catch(() => [])]);
+  const byEvent = new Map();
+  for (const b of [...swift, ...multi]) {
+    const stake = num(b.stake);
+    const price = num(b.price);
+    if (!b.eventId || !(stake > 0) || !(price > 1)) continue;
+    const e = byEvent.get(String(b.eventId)) ?? byEvent.set(String(b.eventId), { bets: 0, stake: 0, toPay: 0 }).get(String(b.eventId));
+    e.bets++; e.stake += stake; e.toPay += stake * (price - 1);
+  }
+  if (!byEvent.size) return { configured: true, fixtures: {} };
+  const ids = [...byEvent.keys()];
+  const links = await (await coll('eventMapping'))
+    .find({ gutsy_event_id: { $in: [...ids, ...ids.map(Number).filter(Number.isFinite)] }, optic_fixture_id: { $ne: null } })
+    .project({ _id: 0, gutsy_event_id: 1, optic_fixture_id: 1 })
+    .toArray();
+  const fixtures = {};
+  for (const l of links) {
+    const e = byEvent.get(String(l.gutsy_event_id));
+    if (!e) continue;
+    const f = (fixtures[l.optic_fixture_id] ??= { bets: 0, stake: 0, toPay: 0 });
+    f.bets += e.bets; f.stake += e.stake; f.toPay += e.toPay;
+  }
+  for (const f of Object.values(fixtures)) { f.stake = r2(f.stake); f.toPay = r2(f.toPay); }
+  return { configured: true, generatedAt: new Date().toISOString(), fixtures };
 }

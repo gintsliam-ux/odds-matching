@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { SportEvent } from '../lib/types';
-import type { H2HPrices } from '../lib/db';
+import type { H2HPrices, OpenLiability } from '../lib/db';
 import { countdownFor, effectiveStatus, livePositionLabel } from '../lib/countdown';
 import { teamAbbr } from '../lib/teamLogos';
 import { LeagueBadge } from './LeagueBadge';
@@ -12,9 +12,14 @@ interface Props {
   events: SportEvent[];
   now: number;
   prices: Map<string, H2HPrices>;
+  /** Open singles per fixture, where the account may see them (admins). */
+  liability?: Map<string, OpenLiability>;
   activeId: string | null;
   onSelect: (event: SportEvent) => void;
 }
+
+/** 1,412 as 1.4k: a card is 132px wide. */
+const short = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n)}`);
 
 function priceText(p: number | null | undefined): string {
   return p != null ? p.toFixed(2) : '–';
@@ -75,12 +80,14 @@ function Cell({
   event,
   now,
   prices,
+  open,
   selected,
   onSelect,
 }: {
   event: SportEvent;
   now: number;
   prices: Map<string, H2HPrices>;
+  open?: OpenLiability;
   selected: boolean;
   onSelect: (event: SportEvent) => void;
 }) {
@@ -117,6 +124,16 @@ function Cell({
       </div>
       <SideLine event={event} side="home" played={played} prices={prices} />
       <SideLine event={event} side="away" played={played} prices={prices} />
+      {/* What is riding on it: open singles staked, and what they pay if they all win. */}
+      {open && (
+        <div
+          className="flex items-center justify-between gap-1 border-t border-surface-border/60 pt-1 text-[10px] tabular-nums"
+          title={`${open.bets} open single${open.bets === 1 ? '' : 's'}: ${Math.round(open.stake).toLocaleString()} dollars staked, ${Math.round(open.toPay).toLocaleString()} to pay if they all win. Multis not counted.`}
+        >
+          <span className="text-slate-400">{'$'}{short(open.stake)} on</span>
+          <span className="text-rose-300">-{'$'}{short(open.toPay)}</span>
+        </div>
+      )}
     </button>
   );
 }
@@ -143,7 +160,7 @@ const asLeagueKey = (e: SportEvent) => ({
  * looking at the strip for a minute, not a view anyone needs to link someone
  * else to, and the rail's filters already own the shareable part.
  */
-export function ScoreboardBar({ events, now, prices, activeId, onSelect }: Props) {
+export function ScoreboardBar({ events, now, prices, liability, activeId, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [sports, setSports] = useState<string[]>([]);
   const [leagueSel, setLeagueSel] = useState<string[]>([]);
@@ -270,6 +287,7 @@ export function ScoreboardBar({ events, now, prices, activeId, onSelect }: Props
               event={event}
               now={now}
               prices={prices}
+              open={liability?.get(event.id)}
               selected={event.id === activeId}
               onSelect={onSelect}
             />
