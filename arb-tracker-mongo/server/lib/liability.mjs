@@ -231,6 +231,24 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
   }
 
   const blank = () => ({ bets: 0, stake: 0, toPay: 0, open: 0, openStake: 0, settledPl: 0, standing: 0, locked: 0, undecidedStake: 0 });
+  /*
+   * The hold: EVERY ticket with a leg on this game, whatever it is. Singles,
+   * same-game multis and multis, on any market, read or not. What was staked,
+   * what has resulted, and what we kept of it. Keyed by book and by kind of
+   * ticket so the page can cut it either way.
+   */
+  const holdBlank = () => ({ bets: 0, stake: 0, open: 0, openStake: 0, toPay: 0, settled: 0, settledStake: 0, settledPl: 0 });
+  const hold = new Map();
+  const addHold = (brand, type, b, done) => {
+    for (const k of ['all|all', `${brand}|all`, `all|${type}`, `${brand}|${type}`]) {
+      const h = hold.get(k) ?? hold.set(k, holdBlank()).get(k);
+      h.bets++; h.stake += b.stake;
+      if (done != null) { h.settled++; h.settledStake += b.stake; h.settledPl += done; }
+      else { h.open++; h.openStake += b.stake; h.toPay += b.stake * (b.price - 1); }
+    }
+  };
+  /** Every leg on this game: a same-game multi, whose whole payout is this game's to decide. */
+  const isSgm = (b) => /sgm|same.?game/i.test(b.betType ?? '') || (Array.isArray(b.legs) && b.legs.length > 1 && b.legs.every((l) => l.here === true));
   const total = blank();
   const brands = new Map();
   const markets = new Map();
@@ -244,6 +262,7 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
     const r = reader(b, ctx);
     const toPay = b.stake * (b.price - 1);
     const done = settledPl(b);
+    addHold(b.brand, 'single', b, done);
     const br = brands.get(b.brand) ?? brands.set(b.brand, blank()).get(b.brand);
     let state = null;
     for (const t of [total, br]) {
@@ -312,18 +331,26 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
   }
 
   // Multis: what is riding through this game, and what this game has already killed.
-  const mAgg = { bets: 0, stake: 0, toPay: 0, open: 0, alive: 0, aliveStake: 0, aliveToPay: 0, dead: 0, deadStake: 0, settledPl: 0 };
+  const aggBlank = () => ({ bets: 0, stake: 0, toPay: 0, open: 0, openStake: 0, alive: 0, aliveStake: 0, aliveToPay: 0, dead: 0, deadStake: 0, settledPl: 0, winning: 0, winningToPay: 0 });
+  const multiAgg = aggBlank();
+  // Same-game multis apart from the rest: nothing outside this game can save us from one.
+  const sgmAgg = aggBlank();
   for (const b of multis) {
     const toPay = b.stake * (b.price - 1);
     const done = settledPl(b);
+    const sgm = isSgm(b);
+    const mAgg = sgm ? sgmAgg : multiAgg;
+    addHold(b.brand, sgm ? 'sgm' : 'multi', b, done);
     mAgg.bets++; mAgg.stake += b.stake;
     let state = null;
     if (done != null) { mAgg.settledPl += done; state = settledState(done); }
     else {
-      mAgg.toPay += toPay; mAgg.open++; mAgg.openStake = (mAgg.openStake ?? 0) + b.stake;
+      mAgg.toPay += toPay; mAgg.open++; mAgg.openStake += b.stake;
       // A leg here that is losing, on the score now, takes the ticket with it.
       let dead = false;
       let judged = false;
+      // Every leg on this game read, and every one of them in front right now.
+      let allAhead = true;
       // A ticket that carries no legs is listed by its one leg on this game.
       const legs = b.legs?.length ? b.legs : [{ market: b.market, selection: b.selection, here: true }];
       for (const leg of legs) {
@@ -331,19 +358,24 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
         const market = leg.market && !/^(multi|sgm|parlay)\b/i.test(leg.market) ? leg.market : null;
         const r = reader({ ...b, market, selection: leg.selection }, ctx);
         const canJudge = r.depends === 'stat' ? players.length > 0 : hasScore && r.depends != null;
-        if (!canJudge) continue;
+        if (!canJudge) { allAhead = false; continue; }
         const now = r.at(H ?? 0, A ?? 0);
-        if (now == null) continue;
+        if (now == null) { allAhead = false; continue; }
         judged = true;
+        if (now !== 1) allAhead = false;
         const locked = finished || (r.lockedAt ? r.lockedAt(H ?? 0, A ?? 0) : false);
         // Only a leg that cannot come back kills it; a losing leg mid-game is still alive.
         if (now === 0 && locked) dead = true;
       }
       if (dead) { mAgg.dead++; mAgg.deadStake += b.stake; state = 'gone'; }
-      else { mAgg.alive++; mAgg.aliveStake += b.stake; mAgg.aliveToPay += toPay; state = judged ? 'alive' : null; }
+      else {
+        mAgg.alive++; mAgg.aliveStake += b.stake; mAgg.aliveToPay += toPay; state = judged ? 'alive' : null;
+        // Only where the ticket lists its legs: one leg in front says nothing about the others.
+        if (judged && allAhead && b.legs?.length) { mAgg.winning++; mAgg.winningToPay += toPay; state = 'winning'; }
+      }
 
     }
-    rows.push({ id: b.id, brand: b.brand, user: b.user ?? null, placedAt: b.placedAt ?? null, market: `${b.betType ?? 'Multi'}${b.legCount ? ` · ${b.legCount} legs` : ''}`, selection: (b.legs ?? []).filter((l) => l.here !== false).map((l) => l.selection).filter(Boolean).join(' + ') || b.selection, stake: r2(b.stake), price: b.price, toPay: r2(toPay), bonus: !!b.bonus, state, kind: 'multi' });
+    rows.push({ id: b.id, brand: b.brand, user: b.user ?? null, placedAt: b.placedAt ?? null, market: `${sgm ? 'SGM' : b.betType ?? 'Multi'}${b.legCount ? ` · ${b.legCount} legs` : ''}`, selection: (b.legs ?? []).filter((l) => l.here !== false).map((l) => l.selection).filter(Boolean).join(' + ') || b.selection, stake: r2(b.stake), price: b.price, toPay: r2(toPay), bonus: !!b.bonus, state, kind: 'multi' });
   }
 
   const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? r2(v) : v]));
@@ -364,7 +396,13 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
     marginCurve, worst, best,
     totalCurve,
     unread: round(unread),
-    multis: round(mAgg),
+    multis: round(multiAgg),
+    sgms: round(sgmAgg),
+    // Every ticket: all of it, then each book, each cut by kind of ticket.
+    hold: ['all', ...[...new Set([...hold.keys()].map((k) => k.split('|')[0]))].filter((b) => b !== 'all')].map((brand) => ({
+      brand,
+      ...Object.fromEntries(['all', 'single', 'sgm', 'multi'].map((type) => [type, round(hold.get(`${brand}|${type}`) ?? holdBlank())])),
+    })),
     // The biggest tickets by what they could cost, then by stake.
     bigBets: rows.sort((a, b) => b.stake - a.stake).slice(0, 25),
   };

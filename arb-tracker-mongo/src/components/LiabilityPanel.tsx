@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Scale } from 'lucide-react';
-import { fetchLiability, type Liability, type LiabilityBet, type LiabilityTotals } from '../lib/db';
+import { fetchLiability, type Liability, type LiabilityBet, type LiabilityHold, type LiabilityTotals } from '../lib/db';
 import { BRAND_LABEL, brandBadge } from '../lib/brands';
 import { dateTime } from '../lib/times';
 import { Bone } from './Skeleton';
@@ -101,6 +101,29 @@ const STATE: Record<NonNullable<LiabilityBet['state']>, [string, string]> = {
   alive: ['Alive', 'bg-amber-500/15 text-amber-300'],
 };
 
+const NO_HOLD: LiabilityHold = { bets: 0, stake: 0, open: 0, openStake: 0, toPay: 0, settled: 0, settledStake: 0, settledPl: 0 };
+const TYPE_LABEL = { single: 'Singles', sgm: 'Same-game multis', multi: 'Multis' } as const;
+/** Our result as a share of the stakes that have resulted. */
+const pct = (h: LiabilityHold) => (h.settledStake > 0 ? `${((h.settledPl / h.settledStake) * 100).toFixed(1)}%` : '–');
+
+function HoldRow({ label, badge, h, strong = false }: { label: string; badge?: string; h: LiabilityHold; strong?: boolean }) {
+  const cell = `px-3 ${strong ? 'py-1.5' : 'py-1 text-xs'} text-right tabular-nums`;
+  return (
+    <tr className={`border-t ${strong ? 'border-surface-border/60' : 'border-surface-border/30'}`}>
+      <td className={`px-3 ${strong ? 'py-1.5' : 'py-1 pl-7 text-xs text-slate-500'}`}>
+        {badge ? <span className={brandBadge(badge)}>{label}</span> : strong ? <span className="font-semibold text-slate-200">{label}</span> : label}
+      </td>
+      <td className={`${cell} text-slate-300`}>{h.bets}</td>
+      <td className={`${cell} text-slate-300`}>{money(h.stake)}</td>
+      <td className={`${cell} text-slate-300`}>{h.open ? `${h.open} · ${money(h.openStake)}` : '–'}</td>
+      <td className={`${cell} text-rose-300`}>{h.toPay ? money(-h.toPay) : '–'}</td>
+      <td className={`${cell} text-slate-300`}>{h.settled ? `${h.settled} · ${money(h.settledStake)}` : '–'}</td>
+      <td className={`${cell} ${h.settled ? tone(h.settledPl) : 'text-slate-600'}`}>{h.settled ? money(h.settledPl, true) : '–'}</td>
+      <td className={`${cell} ${h.settled ? tone(h.settledPl) : 'text-slate-600'}`}>{pct(h)}</td>
+    </tr>
+  );
+}
+
 function BrandRow({ label, badge, t }: { label: string; badge?: string; t: LiabilityTotals }) {
   return (
     <tr className="border-t border-surface-border/60">
@@ -150,9 +173,9 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
 
 /** The page itself, from one answer. Apart from the loading, so it can be drawn and checked on its own. */
 export function LiabilityView({ data }: { data: Liability }) {
-  const { total, fixture, brands = [], markets = [], marginCurve = [], totalCurve = [], multis, bigBets = [], result, worst, best, unread } = data;
+  const { total, fixture, brands = [], markets = [], marginCurve = [], totalCurve = [], multis, sgms, hold = [], bigBets = [], result, worst, best, unread } = data;
   if (!data.configured || !total || !fixture) return <p className="p-4 text-sm text-slate-400">The bets are not available on this instance.</p>;
-  if (!total.bets && !multis?.bets) {
+  if (!total.bets && !multis?.bets && !sgms?.bets) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
         <Scale size={20} className="text-slate-600" />
@@ -178,43 +201,77 @@ export function LiabilityView({ data }: { data: Liability }) {
   const maxSel = Math.max(1, ...markets.flatMap((m) => m.selections.map((s) => Math.max(s.toPay, Math.abs(s.settledPl)))));
   // Nothing left open: the page is then what the game did to us, not what it might.
   const allDone = total.open === 0;
-  const multiPl = multis && multis.bets - multis.open > 0 ? multis.settledPl : null;
+  const byType = hold[0] ?? { brand: 'all', all: NO_HOLD, single: NO_HOLD, sgm: NO_HOLD, multi: NO_HOLD };
+  const all = byType.all;
 
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-      {/* How much is on, and the two ends of it. */}
+      {/* Everything on the game first, then what is still open, then how it stands. */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-        {allDone ? (
-          <Tile label="Staked on singles" value={money(total.stake)} sub={`${total.bets} bets, all resulted`} />
-        ) : (
-          <Tile label="Open singles" value={money(total.openStake)} sub={`${total.open} of ${total.bets} bets still running`} />
-        )}
-        {allDone ? (
-          <Tile
-            label="Result, singles and multis"
-            value={money(total.settledPl + (multiPl ?? 0), true)}
-            className={tone(total.settledPl + (multiPl ?? 0))}
-            sub={multiPl != null ? `multis ${money(multiPl, true)}${multis && multis.open ? `, ${multis.open} still open` : ''}` : 'no multis resulted'}
-          />
-        ) : (
-          <Tile label="To pay if all won" value={total.toPay ? money(-total.toPay) : '–'} className="text-rose-300" sub="winnings on every open single" />
-        )}
+        <Tile
+          label="Overall hold"
+          value={money(all.stake)}
+          sub={`${all.bets} bets: ${byType.single.bets} singles, ${byType.sgm.bets} SGMs, ${byType.multi.bets} multis`}
+        />
+        <Tile
+          label="Result so far"
+          value={all.settled ? money(all.settledPl, true) : '–'}
+          className={tone(all.settled ? all.settledPl : null)}
+          sub={all.settled ? `${pct(all)} hold on ${money(all.settledStake)} resulted` : 'nothing resulted yet'}
+        />
+        <Tile
+          label="Still open"
+          value={all.open ? money(all.openStake) : '–'}
+          sub={all.open ? `${all.open} bets; singles and SGMs pay up to ${money(byType.single.toPay + byType.sgm.toPay)}` : 'every bet has resulted'}
+        />
         <Tile
           label={fixture.finished ? 'On the final score' : score ? `As it stands, ${score}` : 'As it stands'}
           value={score && total.open ? money(total.standing, true) : '–'}
           className={tone(score && total.open ? total.standing : null)}
-          sub={score ? (total.open ? `${money(total.locked, true)} of it cannot change` : 'nothing left open') : 'no score yet'}
+          sub={score ? (total.open ? `open singles; ${money(total.locked, true)} cannot change` : 'no singles left open') : 'no score yet'}
         />
         <Tile
           label="Worst result"
           value={worst ? money(worst.pl, true) : '–'}
           className={tone(worst?.pl)}
-          sub={worst ? `${sideAt(worst.m)}${best ? `; best ${money(best.pl, true)}` : ''}` : 'no bets decided by the margin'}
+          sub={worst ? `${sideAt(worst.m)}${best ? `; best ${money(best.pl, true)}` : ''}` : 'no open singles on the margin'}
         />
-        <Tile label="Settled so far" value={total.bets - total.open ? money(total.settledPl, true) : '–'} className={tone(total.bets - total.open ? total.settledPl : null)} sub={`${total.bets - total.open} singles resulted`} />
       </div>
 
-      <Section title="By book" note="Singles. Green is ours to keep, red is ours to pay.">
+      <Section title="Overall hold" note="Every bet with a leg on this game: singles, same-game multis and multis, on any market.">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr>
+                <th className={TH}>Book</th>
+                <th className={`${TH} text-right`}>Bets</th>
+                <th className={`${TH} text-right`}>Staked</th>
+                <th className={`${TH} text-right`}>Open</th>
+                <th className={`${TH} text-right`}>To pay</th>
+                <th className={`${TH} text-right`}>Resulted</th>
+                <th className={`${TH} text-right`}>Result</th>
+                <th className={`${TH} text-right`}>Hold</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hold.map((h) => (
+                <Fragment key={h.brand}>
+                  <HoldRow label={h.brand === 'all' ? 'All books' : BRAND_LABEL[h.brand] ?? h.brand} badge={h.brand === 'all' ? undefined : h.brand} h={h.all} strong />
+                  {(['single', 'sgm', 'multi'] as const).filter((t) => h[t].bets > 0).map((t) => (
+                    <HoldRow key={t} label={TYPE_LABEL[t]} h={h[t]} />
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="border-t border-surface-border/60 px-3 py-2 text-xs text-slate-500">
+          Hold is our result as a share of the stakes that have resulted. A multi's "to pay" needs its legs on other games to win too; a same-game multi's does not.
+        </p>
+      </Section>
+
+
+      <Section title="Singles by book" note="How the singles stand on the score. Green is ours to keep, red is ours to pay.">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
@@ -235,6 +292,19 @@ export function LiabilityView({ data }: { data: Liability }) {
             </tbody>
           </table>
         </div>
+        {sgms && sgms.bets > 0 && (
+          <p className="border-t border-surface-border/60 px-3 py-2 text-xs text-slate-400">
+            <b className="text-slate-200">Same-game multis:</b> {sgms.bets} tickets, {money(sgms.stake)} staked.{' '}
+            {sgms.open > 0 ? (
+              <>
+                {sgms.alive} still alive (up to <span className="text-rose-300">{money(-sgms.aliveToPay)}</span>)
+                {sgms.winning > 0 && <>, {sgms.winning} with every leg in front right now (<span className="text-rose-300">{money(-sgms.winningToPay)}</span>)</>}
+                {sgms.dead > 0 && <>; {sgms.dead} already beaten (<span className="text-emerald-400">{money(sgms.deadStake, true)}</span>)</>}.
+              </>
+            ) : 'None still open.'}{' '}
+            {sgms.bets - sgms.open > 0 && <>Settled: <span className={tone(sgms.settledPl)}>{money(sgms.settledPl, true)}</span>.</>}
+          </p>
+        )}
         {multis && multis.bets > 0 && (
           <p className="border-t border-surface-border/60 px-3 py-2 text-xs text-slate-400">
             <b className="text-slate-200">Multis with a leg here:</b> {multis.bets} tickets, {money(multis.stake)} staked.{' '}
@@ -284,7 +354,7 @@ export function LiabilityView({ data }: { data: Liability }) {
       )}
 
       {markets.length > 0 && (
-        <Section title={allDone ? 'Where the money was' : 'Where the money is'} note={allDone ? 'Singles by selection, and what each did to us.' : 'Singles by selection, biggest payout first. Result is on the ones already settled.'}>
+        <Section title={allDone ? 'Where the singles were' : 'Where the singles are'} note={allDone ? 'Singles by selection, and what each did to us.' : 'Singles by selection, biggest payout first. Result is on the ones already settled.'}>
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr>

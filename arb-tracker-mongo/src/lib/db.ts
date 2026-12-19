@@ -711,9 +711,16 @@ export interface Liability {
   totalCurve?: { t: number; pl: number }[];
   /** Open bets no scenario can read: a half, a scorer, a market we cannot parse. */
   unread?: { bets: number; stake: number; toPay: number };
-  multis?: { bets: number; stake: number; toPay: number; open: number; openStake?: number; alive: number; aliveStake: number; aliveToPay: number; dead: number; deadStake: number; settledPl: number };
+  multis?: LiabilityTickets;
+  /** Same-game multis: every leg is on this game, so the whole payout is this game's. */
+  sgms?: LiabilityTickets;
+  /** Every ticket with a leg here: 'all' first, then each book; each cut by kind of ticket. */
+  hold?: ({ brand: string } & Record<'all' | 'single' | 'sgm' | 'multi', LiabilityHold>)[];
   bigBets?: LiabilityBet[];
 }
+
+export interface LiabilityTickets { bets: number; stake: number; toPay: number; open: number; openStake: number; alive: number; aliveStake: number; aliveToPay: number; dead: number; deadStake: number; settledPl: number; winning: number; winningToPay: number }
+export interface LiabilityHold { bets: number; stake: number; open: number; openStake: number; toPay: number; settled: number; settledStake: number; settledPl: number }
 
 /** Our position on one fixture. Admin only; see server/lib/liability.mjs. */
 export const fetchLiability = (fixtureId: string): Promise<Liability> =>
