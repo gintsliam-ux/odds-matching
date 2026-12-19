@@ -688,7 +688,7 @@ export interface LiabilityTotals {
   locked: number;
   undecidedStake: number;
 }
-export interface LiabilitySelection { label: string; bets: number; stake: number; toPay: number; brands: Record<string, number> }
+export interface LiabilitySelection { label: string; bets: number; stake: number; toPay: number; /** How many have resulted, and our result on them. */ settled: number; settledPl: number; brands: Record<string, number> }
 export interface LiabilityBet {
   id: string; brand: string; user: string | null; placedAt: string | null; market: string | null; selection: string | null;
   stake: number; price: number; toPay: number; bonus: boolean; kind: 'single' | 'multi';
@@ -703,7 +703,7 @@ export interface Liability {
   brands?: (LiabilityTotals & { brand: string })[];
   /** Head-to-head bets only: our result on each of the three results. */
   result?: { home: number; draw: number; away: number; bets: number } | null;
-  markets?: { group: string; bets: number; stake: number; toPay: number; selections: LiabilitySelection[] }[];
+  markets?: { group: string; bets: number; stake: number; toPay: number; settled: number; settledPl: number; selections: LiabilitySelection[] }[];
   /** Our result at each final margin, home minus away. */
   marginCurve?: { m: number; pl: number }[];
   worst?: { m: number; pl: number } | null;

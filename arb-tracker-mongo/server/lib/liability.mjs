@@ -251,13 +251,16 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
       if (done != null) { t.settledPl += done; continue; }
       t.open++; t.openStake += b.stake; t.toPay += toPay;
     }
-    if (done != null) state = settledState(done);
+    // Where it sits in the breakdown: open bets by what they would pay,
+    // resulted ones by what they did. A finished game is all the second kind.
+    const mk = markets.get(r.group) ?? markets.set(r.group, new Map()).get(r.group);
+    const sel = mk.get(r.label) ?? mk.set(r.label, { label: r.label, bets: 0, stake: 0, toPay: 0, settled: 0, settledPl: 0, brands: {} }).get(r.label);
+    sel.bets++; sel.stake += b.stake;
+    sel.brands[b.brand] = (sel.brands[b.brand] ?? 0) + b.stake;
+    if (done != null) { sel.settled++; sel.settledPl += done; state = settledState(done); }
     else {
-      // Where it sits in the breakdown, and which what-if it rides.
-      const mk = markets.get(r.group) ?? markets.set(r.group, new Map()).get(r.group);
-      const sel = mk.get(r.label) ?? mk.set(r.label, { label: r.label, bets: 0, stake: 0, toPay: 0, brands: {} }).get(r.label);
-      sel.bets++; sel.stake += b.stake; sel.toPay += toPay;
-      sel.brands[b.brand] = (sel.brands[b.brand] ?? 0) + b.stake;
+      // Which what-if it rides.
+      sel.toPay += toPay;
       if (r.depends === 'margin') marginBets.push({ b, r });
       else if (r.depends === 'total') totalBets.push({ b, r });
       if (!r.depends) { unread.bets++; unread.stake += b.stake; unread.toPay += toPay; }
@@ -354,8 +357,9 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
     brands: [...brands].map(([brand, v]) => ({ brand, ...round(v) })).sort((a, b) => b.stake - a.stake),
     result: result.bets ? round(result) : null,
     markets: [...markets].map(([group, sels]) => {
-      const list = [...sels.values()].map((s) => ({ ...round(s), brands: round(s.brands) })).sort((a, b) => b.toPay - a.toPay);
-      return { group, bets: list.reduce((t, s) => t + s.bets, 0), stake: r2(list.reduce((t, s) => t + s.stake, 0)), toPay: r2(list.reduce((t, s) => t + s.toPay, 0)), selections: list };
+      const list = [...sels.values()].map((s) => ({ ...round(s), brands: round(s.brands) })).sort((a, b) => b.toPay - a.toPay || a.settledPl - b.settledPl);
+      const add = (k) => r2(list.reduce((t, s) => t + s[k], 0));
+      return { group, bets: add('bets'), stake: add('stake'), toPay: add('toPay'), settled: add('settled'), settledPl: add('settledPl'), selections: list };
     }).sort((a, b) => b.stake - a.stake),
     marginCurve, worst, best,
     totalCurve,

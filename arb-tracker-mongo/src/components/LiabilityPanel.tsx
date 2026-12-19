@@ -145,6 +145,11 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
       </div>
     );
   }
+  return <LiabilityView data={data} />;
+}
+
+/** The page itself, from one answer. Apart from the loading, so it can be drawn and checked on its own. */
+export function LiabilityView({ data }: { data: Liability }) {
   const { total, fixture, brands = [], markets = [], marginCurve = [], totalCurve = [], multis, bigBets = [], result, worst, best, unread } = data;
   if (!data.configured || !total || !fixture) return <p className="p-4 text-sm text-slate-400">The bets are not available on this instance.</p>;
   if (!total.bets && !multis?.bets) {
@@ -170,14 +175,30 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
     if (last && last.pl === c.pl) last.to = c.t;
     else totalBands.push({ from: c.t, to: c.t, pl: c.pl });
   }
-  const maxSel = Math.max(1, ...markets.flatMap((m) => m.selections.map((s) => s.toPay)));
+  const maxSel = Math.max(1, ...markets.flatMap((m) => m.selections.map((s) => Math.max(s.toPay, Math.abs(s.settledPl)))));
+  // Nothing left open: the page is then what the game did to us, not what it might.
+  const allDone = total.open === 0;
+  const multiPl = multis && multis.bets - multis.open > 0 ? multis.settledPl : null;
 
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {/* How much is on, and the two ends of it. */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-        <Tile label="Open singles" value={money(total.openStake)} sub={`${total.open} of ${total.bets} bets still running`} />
-        <Tile label="To pay if all won" value={total.toPay ? money(-total.toPay) : '–'} className="text-rose-300" sub="winnings on every open single" />
+        {allDone ? (
+          <Tile label="Staked on singles" value={money(total.stake)} sub={`${total.bets} bets, all resulted`} />
+        ) : (
+          <Tile label="Open singles" value={money(total.openStake)} sub={`${total.open} of ${total.bets} bets still running`} />
+        )}
+        {allDone ? (
+          <Tile
+            label="Result, singles and multis"
+            value={money(total.settledPl + (multiPl ?? 0), true)}
+            className={tone(total.settledPl + (multiPl ?? 0))}
+            sub={multiPl != null ? `multis ${money(multiPl, true)}${multis && multis.open ? `, ${multis.open} still open` : ''}` : 'no multis resulted'}
+          />
+        ) : (
+          <Tile label="To pay if all won" value={total.toPay ? money(-total.toPay) : '–'} className="text-rose-300" sub="winnings on every open single" />
+        )}
         <Tile
           label={fixture.finished ? 'On the final score' : score ? `As it stands, ${score}` : 'As it stands'}
           value={score && total.open ? money(total.standing, true) : '–'}
@@ -263,7 +284,7 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
       )}
 
       {markets.length > 0 && (
-        <Section title="Where the money is" note="Open singles by selection, biggest payout first.">
+        <Section title={allDone ? 'Where the money was' : 'Where the money is'} note={allDone ? 'Singles by selection, and what each did to us.' : 'Singles by selection, biggest payout first. Result is on the ones already settled.'}>
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr>
@@ -271,7 +292,8 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
                 <th className={`${TH} text-right`}>Bets</th>
                 <th className={`${TH} text-right`}>Staked</th>
                 <th className={`${TH} text-right`}>Pays if it wins</th>
-                <th className={`${TH} w-1/4`} />
+                <th className={`${TH} text-right`}>Result</th>
+                <th className={`${TH} w-1/5`} />
               </tr>
             </thead>
             <tbody>
@@ -281,7 +303,8 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
                     <td className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">{m.group === 'other' ? 'Other markets' : m.group === 'period' ? 'Halves and quarters' : m.group}</td>
                     <td className="px-3 py-1.5 text-right text-xs tabular-nums text-slate-500">{m.bets}</td>
                     <td className="px-3 py-1.5 text-right text-xs tabular-nums text-slate-500">{money(m.stake)}</td>
-                    <td className="px-3 py-1.5 text-right text-xs tabular-nums text-slate-500">{money(-m.toPay)}</td>
+                    <td className="px-3 py-1.5 text-right text-xs tabular-nums text-slate-500">{m.toPay ? money(-m.toPay) : '–'}</td>
+                    <td className={`px-3 py-1.5 text-right text-xs tabular-nums ${m.settled ? tone(m.settledPl) : 'text-slate-600'}`}>{m.settled ? money(m.settledPl, true) : '–'}</td>
                     <td />
                   </tr>
                   {m.selections.slice(0, 12).map((s) => (
@@ -294,12 +317,17 @@ export function LiabilityPanel({ fixtureId, live }: { fixtureId: string; live: b
                       </td>
                       <td className="px-3 py-1.5 text-right tabular-nums text-slate-300">{s.bets}</td>
                       <td className="px-3 py-1.5 text-right tabular-nums text-slate-300">{money(s.stake)}</td>
-                      <td className="px-3 py-1.5 text-right tabular-nums text-rose-300">{money(-s.toPay)}</td>
-                      <td className="px-3 py-1.5"><div className="h-1.5 rounded bg-rose-500/60" style={{ width: `${Math.max(2, (s.toPay / maxSel) * 100)}%` }} /></td>
+                      <td className="px-3 py-1.5 text-right tabular-nums text-rose-300">{s.toPay ? money(-s.toPay) : '–'}</td>
+                      <td className={`px-3 py-1.5 text-right tabular-nums ${s.settled ? tone(s.settledPl) : 'text-slate-600'}`}>{s.settled ? money(s.settledPl, true) : '–'}</td>
+                      <td className="px-3 py-1.5">
+                        {s.toPay > 0
+                          ? <div className="h-1.5 rounded bg-rose-500/60" style={{ width: `${Math.max(2, (s.toPay / maxSel) * 100)}%` }} />
+                          : s.settled > 0 && s.settledPl !== 0 && <div className={`h-1.5 rounded ${s.settledPl > 0 ? 'bg-emerald-500/60' : 'bg-rose-500/60'}`} style={{ width: `${Math.max(2, (Math.abs(s.settledPl) / maxSel) * 100)}%` }} />}
+                      </td>
                     </tr>
                   ))}
                   {m.selections.length > 12 && (
-                    <tr key={`${m.group}|more`} className="border-t border-surface-border/40"><td colSpan={5} className="px-3 py-1.5 text-xs text-slate-500">and {m.selections.length - 12} smaller selections</td></tr>
+                    <tr key={`${m.group}|more`} className="border-t border-surface-border/40"><td colSpan={6} className="px-3 py-1.5 text-xs text-slate-500">and {m.selections.length - 12} smaller selections</td></tr>
                   )}
                 </Fragment>
               ))}
