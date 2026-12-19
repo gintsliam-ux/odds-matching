@@ -216,12 +216,17 @@ export function ScoreboardBar({ events, now, prices, liability, activeId, onSele
   };
 
   const shown = useMemo(
-    () =>
-      events.filter(
+    () => {
+      const list = events.filter(
         (e) => (sports.length === 0 || sports.includes(e.sport)) && matchesLeagues(e),
-      ),
+      );
+      // The games with money on them first, each half keeping the strip's own
+      // order (in play, then soonest to start). Only where the account sees it.
+      if (!liability?.size) return list;
+      return [...list.filter((e) => liability.has(e.id)), ...list.filter((e) => !liability.has(e.id))];
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [events, sports, leagues.join('\u0000')],
+    [events, sports, leagues.join('\u0000'), liability],
   );
 
   const filtered = sports.length > 0 || leagues.length > 0;
