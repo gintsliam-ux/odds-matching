@@ -253,7 +253,13 @@ function text(v) {
 }
 
 /** Result strings that mean the bet is finished and its P/L is real. */
-const RESOLVED = /^(won|win|lost|loss|placed|void|refund|no return|return)/i;
+const RESOLVED = /^(won|win|lost|loss|placed|void|refund|no return|return|rejected|cancel)/i;
+
+/**
+ * A bet the book turned down, or took back. It was never a bet: nothing was
+ * staked and nothing can be paid. Said on the row, and kept out of every sum.
+ */
+const REJECTED = /^(rejected|cancel)/i;
 
 /**
  * Is this bet settled?
@@ -283,7 +289,8 @@ function normalise(o) {
     bonus: !!o.bonus,
     result: text(o.result),
     resolved: isResolved(text(o.result)),
-    pl: isResolved(text(o.result)) ? num(o.pl) : null,
+    rejected: REJECTED.test(text(o.result) ?? ''),
+    pl: REJECTED.test(text(o.result) ?? '') ? 0 : isResolved(text(o.result)) ? num(o.pl) : null,
     em: num(o.em),
     // The book's own event id and sport, so a row can link back to their page
     // — see src/lib/bookmakerUrl.ts. Null for swiftbet, whose URL shape is not
@@ -329,9 +336,17 @@ export async function swiftbetFor(db, gutsyEventId) {
        * settledTooEarly — and the brand's own word is used instead, which for
        * a game that has not been played is "Unresulted".
        */
-      result: settledTooEarly(b)
-        ? text(b.bet_status) ?? null
-        : b.derived?.legs_breakdown?.[0]?.result ?? b.enrichment?.result ?? null,
+      /*
+       * The bet's own status first where it says the bet was refused. The leg
+       * of a rejected bet goes on reading "Unresulted" for ever, which is what
+       * two singles of 27,000 and 10,000 dollars on Frosinone v Lazio showed
+       * as: open bets that Swiftbet had never taken.
+       */
+      result: REJECTED.test(String(b.bet_status ?? ''))
+        ? 'Rejected'
+        : settledTooEarly(b)
+          ? text(b.bet_status) ?? null
+          : b.derived?.legs_breakdown?.[0]?.result ?? b.enrichment?.result ?? null,
       pl: b.pl,
       em: b.enrichment?.emPercent,
     });

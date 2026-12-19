@@ -29,10 +29,14 @@ const when = (iso: string | null) =>
 /** Settled results carry a sign; anything still running is neutral. */
 const WON = /^(won|win|return|paid|placed)/i;
 const LOST = /^(lost|loss|no return|no-return)/i;
+/** Refused or taken back by the book: never a bet. */
+const REJECTED = /^(rejected|cancel)/i;
 
 function ResultChip({ result }: { result: string | null }) {
   if (!result) return <span className="text-slate-600">–</span>;
-  const tone = WON.test(result)
+  const tone = REJECTED.test(result)
+    ? 'bg-amber-500/15 text-amber-300'
+    : WON.test(result)
     ? 'bg-emerald-500/10 text-emerald-400'
     : LOST.test(result)
       ? 'bg-rose-500/10 text-rose-400'
@@ -130,11 +134,13 @@ function BrandTable({ data, label, brand }: { data: BrandBets; label: string; br
     );
   }
 
-  const staked = data.bets.reduce((a, b) => a + (b.stake ?? 0), 0);
+  // A rejected bet staked nothing: it is listed, and left out of the money.
+  const rejected = data.bets.filter((b) => REJECTED.test(b.result ?? ''));
+  const staked = data.bets.reduce((a, b) => a + (REJECTED.test(b.result ?? '') ? 0 : b.stake ?? 0), 0);
   // Only settled bets carry a real P/L, so only they are totalled — and the
   // count is shown beside it, because "P/L across 7 of 134 bets" and "P/L" are
   // very different claims.
-  const settled = data.bets.filter((b) => b.resolved && b.pl != null);
+  const settled = data.bets.filter((b) => b.resolved && b.pl != null && !REJECTED.test(b.result ?? ''));
   const pl = settled.reduce((a, b) => a + (b.pl ?? 0), 0);
 
   return (
@@ -146,6 +152,11 @@ function BrandTable({ data, label, brand }: { data: BrandBets; label: string; br
         <span>
           staked <b className="text-slate-300">{money(staked)}</b>
         </span>
+        {rejected.length > 0 && (
+          <span className="text-amber-300/80">
+            {rejected.length} rejected ({money(rejected.reduce((a, b) => a + (b.stake ?? 0), 0))} asked for), not counted
+          </span>
+        )}
         {settled.length > 0 ? (
           <span>
             P/L{' '}
