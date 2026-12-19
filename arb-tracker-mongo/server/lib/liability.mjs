@@ -226,7 +226,7 @@ export async function liabilityFor(fixtureId, { bets = null } = {}) {
     for (const b of list ?? []) {
       // A rejected bet was never taken: it is on the Bets tab, and in no figure here.
       if (b.rejected || !(b.stake > 0) || !(b.price > 1)) continue;
-      (brand === 'multis' || isMulti(b) ? multis : singles).push({ ...b, brand, sport: b.sport ?? sport });
+      (isMulti(b) ? multis : singles).push({ ...b, brand, sport: b.sport ?? sport });
     }
   }
 
