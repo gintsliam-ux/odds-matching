@@ -1512,7 +1512,10 @@ export function parseBetMarket(market, outcome, sport) {
    * period-scoped one still has nowhere to go.
    */
   if (/\bdraw no bet\b|\bdnb\b/.test(km)) {
-    return period ? null : { kind: 'moneyline', marketIds: ['dnb'], name: o.trim(), line: null };
+    // Cricket: a Test's draw no bet is its own market; a one-day or T20 game's
+    // is the head to head under another name (limitedOversCricket in
+    // brandOdds.mjs), so where the feed has no dnb the moneyline is next.
+    return period ? null : { kind: 'moneyline', marketIds: /cricket/i.test(String(sport ?? '')) ? ['dnb', 'moneyline'] : ['dnb'], name: o.trim(), line: null };
   }
 
   // The line can be written on either side: "handicap -3.5" carries it in the

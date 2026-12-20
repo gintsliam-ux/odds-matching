@@ -906,7 +906,7 @@ export async function oddsForFixture(fixtureId, sport, { live = false } = {}) {
  */
 async function fixtureSides(fixtureId, sport) {
   const doc = await mirrorFixtureDoc(fixtureId);
-  if (doc) return { home: doc.home_team, away: doc.away_team, sport: doc.sport ?? sport };
+  if (doc) return { home: doc.home_team, away: doc.away_team, sport: doc.sport ?? sport, league: doc.optic_league ?? null };
   if (!isApi) return { home: null, away: null, sport };
   const list = await apiFixtures(sport).catch(() => []);
   const f = list.find((x) => x.fixture_id === fixtureId);

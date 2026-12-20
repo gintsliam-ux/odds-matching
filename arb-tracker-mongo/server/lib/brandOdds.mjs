@@ -160,6 +160,21 @@ function dropWrongSides(rows, home, away, fixtureId) {
 }
 
 /**
+ * Draw no bet onto the head to head, in limited-overs cricket (see
+ * limitedOversCricket). Where a book prices both, the head to head it named
+ * as such is kept and its draw-no-bet copy dropped: one price per book and side.
+ */
+function dnbAsHeadToHead(rows, sport, league) {
+  if (!limitedOversCricket(sport, league)) return rows;
+  const has = new Set(rows.filter((r) => r.market_id === 'moneyline').map((r) => `${r.sportsbook}|${r.outcome_no}`));
+  return rows.flatMap((r) => {
+    if (r.market_id !== 'dnb') return [r];
+    if (has.has(`${r.sportsbook}|${r.outcome_no}`)) return [];
+    return [{ ...r, market_id: 'moneyline', market_name: 'Moneyline' }];
+  });
+}
+
+/**
  * A double chance outcome in the other books' terms.
  *
  * The brands write it with their own short team names — "Atalanta Or Draw"
@@ -333,6 +348,25 @@ const threeWayApplies = (sport, hasDraw) => hasDraw && !DRAW_IS_A_RESULT.has(spo
  * is no draw-no-bet column on those pages to move the row into.
  */
 const DNB_SPORTS = new Set(['soccer', 'cricket']);
+
+/*
+ * In one-day and T20 cricket draw no bet IS the head to head.
+ *
+ * A limited-overs game can only be drawn by rain or a tie, and a tie goes to
+ * a super over in T20, so the books price it two ways and call it the match
+ * winner: Optic's feed carries `moneyline` and no `dnb` for every ODI, T20I
+ * and Big Bash game since 1 Dec 2026. Mybet calls the same two prices Draw No
+ * Bet, so they sat in a row of their own beside nobody (South Africa v India
+ * women's ODI, 12 Dec) and a bet on them matched nothing. They go on the head
+ * to head row with everyone else's.
+ *
+ * Tests and the other multi-day formats keep it: there the draw is a real
+ * result and draw no bet a different bet. A cricket league we cannot see
+ * counts as limited overs, which nearly all of them are.
+ */
+const MULTI_DAY_CRICKET = /test|sheffield_shield|county_championship|four_day|first_class|ranji|plunket|quaid|logan|csa_four/;
+export const limitedOversCricket = (sport, league) =>
+  sportKey(sport).startsWith('cricket') && !MULTI_DAY_CRICKET.test(String(league ?? sport ?? '').toLowerCase());
 
 /**
  * Which side a swiftbet selection is, from swiftbet's OWN team list.
@@ -979,7 +1013,7 @@ function mybetRowsFromDocs(docs, { home, away, sport }, moves = new Map()) {
  * price ladders nobody then looked at. They are also where a STARTED game's
  * Swiftbet prices come from, so a caller that wants those must not pass it.
  */
-export async function brandOddsFor(fixtureId, { home, away, sport } = {}, { history = true, links: given = null, mybetDocs = null } = {}) {
+export async function brandOddsFor(fixtureId, { home, away, sport, league = null } = {}, { history = true, links: given = null, mybetDocs = null } = {}) {
   if (!fixtureId || !betsConfigured) return [];
   try {
     // A caller reading many fixtures hands over the mapping and Mybet's
@@ -1078,12 +1112,12 @@ export async function brandOddsFor(fixtureId, { home, away, sport } = {}, { hist
     const covered = new Set(fromEvent.map((r) => `${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
     const extra = book.filter((r) => !covered.has(`${r.market_id}|${r.outcome_no}|${r.line ?? ''}`));
 
-    return dropWrongSides([
+    return dropWrongSides(dnbAsHeadToHead([
       // A suspension means nothing on a closing price.
       ...(swiftEv ? swiftRows(swiftEv, { home, away, sport }).map((r) => (swiftClosed ? { ...r, status: null } : r)) : []),
       ...fromEvent,
       ...extra,
-    ], home, away, fixtureId);
+    ], sport, league), home, away, fixtureId);
   } catch {
     return [];
   }

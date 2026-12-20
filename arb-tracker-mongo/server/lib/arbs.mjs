@@ -111,7 +111,7 @@ export async function arbTracker({ hours = 48, minBooks = 1 } = {}) {
 
   const [brandRows, best] = await Promise.all([
     // Upcoming games and current prices only, read for all of them at once.
-    brandOddsForMany(mapped.map((e) => ({ id: e.id, home: e.home, away: e.away, sport: e.league?.id ?? e.sport })), { width: BRAND_POOL }),
+    brandOddsForMany(mapped.map((e) => ({ id: e.id, home: e.home, away: e.away, sport: e.league?.id ?? e.sport, league: e.league?.id ?? null })), { width: BRAND_POOL }),
     (isApi ? apiBestPrices(mapped.map((e) => e.id)) : localBest(mapped.map((e) => e.id))).catch(() => []),
   ]);
   const field = new Map(best.map((b) => [b.sel ? flatKey(b.fixture_id, b.market_id, b.sel) : keyOf(b.fixture_id, b.market_id, b.line, b.outcome_no), b]));
