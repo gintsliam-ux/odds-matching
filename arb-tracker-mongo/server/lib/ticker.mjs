@@ -1515,7 +1515,11 @@ export function parseBetMarket(market, outcome, sport) {
     // Cricket: a Test's draw no bet is its own market; a one-day or T20 game's
     // is the head to head under another name (limitedOversCricket in
     // brandOdds.mjs), so where the feed has no dnb the moneyline is next.
-    return period ? null : { kind: 'moneyline', marketIds: /cricket/i.test(String(sport ?? '')) ? ['dnb', 'moneyline'] : ['dnb'], name: o.trim(), line: null };
+    // Boxing the same: the feed's two-way head to head has no draw (the draw
+    // is in moneyline_3way), and the user agreed it is the draw-no-bet bet
+    // (21 Dec 2026), $11k of Swiftbet's boxing in a month having had nothing
+    // to be priced against.
+    return period ? null : { kind: 'moneyline', marketIds: /cricket|boxing/i.test(String(sport ?? '')) ? ['dnb', 'moneyline'] : ['dnb'], name: o.trim(), line: null };
   }
 
   // The line can be written on either side: "handicap -3.5" carries it in the
