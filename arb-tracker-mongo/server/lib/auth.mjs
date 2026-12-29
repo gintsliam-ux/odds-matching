@@ -116,13 +116,57 @@ const byName = (name) => ({
   username: { $regex: `^${String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
 });
 
+const isoOrNull = (v) => (v ? new Date(v).toISOString() : null);
 const toPublic = (d) => ({
   id: String(d._id),
   username: d.username,
   role: d.role ?? 'support',
-  createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : null,
-  updatedAt: d.updatedAt ? new Date(d.updatedAt).toISOString() : null,
+  createdAt: isoOrNull(d.createdAt),
+  updatedAt: isoOrNull(d.updatedAt),
+  // This site's, and the racing desk's, which writes the same pair under its
+  // own prefix on the same shared accounts.
+  sportsLastLogin: isoOrNull(d.sportsLastLogin),
+  sportsLastSeen: isoOrNull(d.sportsLastSeen),
+  racingLastLogin: isoOrNull(d.racingLastLogin),
+  racingLastSeen: isoOrNull(d.racingLastSeen),
 });
+
+/*
+ * When each account last signed in here and was last seen using the site, for
+ * the Users page. Two fields on the shared account, prefixed for this site as
+ * the racing desk prefixes its own (racingLastLogin, racingLastSeen), so
+ * neither overwrites the other and the page can show both.
+ *
+ * Seen is written at most every SEEN_EVERY_MS per account: the instance
+ * remembers its last write, and the filter skips a row written more recently
+ * by another instance. Never allowed to fail a request.
+ */
+const SEEN_EVERY_MS = 2 * 60e3;
+const seenWritten = new Map();
+
+export async function markLogin(id) {
+  const now = new Date();
+  seenWritten.set(String(id), now.getTime());
+  await (await usersColl()).updateOne({ _id: new ObjectId(id) }, { $set: { sportsLastLogin: now, sportsLastSeen: now } });
+}
+
+// Returns the write (or nothing): awaited by the caller, because a serverless
+// function can be frozen the moment it answers, and an unawaited write lost.
+// Costs one small update per account every two minutes.
+export function markSeen(id) {
+  const k = String(id ?? '');
+  if (!ObjectId.isValid(k)) return null;
+  const now = Date.now();
+  if (now - (seenWritten.get(k) ?? 0) < SEEN_EVERY_MS) return null;
+  seenWritten.set(k, now);
+  const cutoff = new Date(now - SEEN_EVERY_MS);
+  return usersColl()
+    .then((col) => col.updateOne(
+      { _id: new ObjectId(k), $or: [{ sportsLastSeen: { $lt: cutoff } }, { sportsLastSeen: null }] },
+      { $set: { sportsLastSeen: new Date(now) } },
+    ))
+    .catch(() => {});
+}
 
 export async function authenticate(username, password) {
   const col = await usersColl();

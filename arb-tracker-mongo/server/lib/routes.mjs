@@ -41,7 +41,7 @@ import {
   searchEvents,
 } from './queries.mjs';
 import {
-  authenticate, cookieHeader, createUser, deleteUser, listUsers, sessionFromCookies, verifyHandoff,
+  authenticate, cookieHeader, createUser, deleteUser, listUsers, markLogin, markSeen, sessionFromCookies, verifyHandoff,
   signSession, updateUser,
 } from './auth.mjs';
 
@@ -712,6 +712,7 @@ async function authRoute(method, searchParams, body, cookies) {
   if (method === 'GET') {
     const me = whoami(cookies);
     if (!me) return { status: 401, body: { error: 'not signed in' } };
+    await markSeen(me.id);
     // Slide the window forward, so a desk in use never expires — only a real
     // absence long enough to outrun the cookie's life signs you out.
     return { status: 200, body: { user: me }, headers: { 'set-cookie': cookieHeader(signSession(me)) } };
@@ -728,6 +729,7 @@ async function authRoute(method, searchParams, body, cookies) {
   const user = await authenticate(b.username, b.password);
   // Deliberately vague — do not say which half was wrong.
   if (!user) return { status: 401, body: { error: 'Incorrect username or password' } };
+  await markLogin(user.id).catch(() => {});
   // The cookie carries the real role; the body carries the role being viewed,
   // so the client does not believe it is an admin until its next session poll.
   return {
@@ -750,7 +752,10 @@ async function handoffRoute(method, searchParams) {
   const to = raw && /^\/(?!\/)[\w\-./%?=&]*$/.test(raw) ? raw : '/';
   const user = AUTH_CONFIGURED ? await verifyHandoff(searchParams.get('t')).catch(() => null) : null;
   const headers = { location: to, 'referrer-policy': 'no-referrer' };
-  if (user) headers['set-cookie'] = cookieHeader(signSession(user));
+  if (user) {
+    headers['set-cookie'] = cookieHeader(signSession(user));
+    await markLogin(user.id).catch(() => {});
+  }
   return { status: 302, body: null, headers };
 }
 
@@ -812,6 +817,7 @@ export async function handleApi({ method, pathname, searchParams, body, cookies 
 
   const me = AUTH_CONFIGURED ? whoami(cookies) : null;
   if (AUTH_CONFIGURED && !me) return { status: 401, body: { error: 'not signed in' } };
+  if (me) await markSeen(me.id);
 
   if (path === '/api/users') return usersRoute(method, body, me);
 

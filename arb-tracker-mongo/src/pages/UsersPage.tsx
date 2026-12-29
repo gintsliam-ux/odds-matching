@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SignOut } from '../components/SignOut';
-import { ChevronDown, KeyRound, Plus, Trash2, Users as UsersIcon, X } from 'lucide-react';
+import { ChevronDown, KeyRound, Plus, Search, Trash2, Users as UsersIcon, X } from 'lucide-react';
 import {
   createUser,
   deleteUser,
@@ -27,21 +27,97 @@ const ROLE_PILL: Record<Role, string> = {
   support: 'bg-sky-500/15 text-sky-300',
 }
 
+/* ------------------------------------------------------------ activity */
+
+// Seen is written at most every two minutes (markSeen, server/lib/auth.mjs),
+// so "online" allows for that and a little more.
+const ONLINE_MS = 5 * 60e3
+const DAY_MS = 24 * 36e5
+
+type Status = 'online' | 'today' | 'week' | 'away' | 'never'
+
+const ms = (iso: string | null) => {
+  if (!iso) return null
+  const t = new Date(iso).getTime()
+  return Number.isNaN(t) ? null : t
+}
+
+/** The latest of this site's and the racing desk's, and which it was. */
+function lastActive(u: ManagedUser): { at: number | null; site: 'sports' | 'racing' | null } {
+  const s = ms(u.sportsLastSeen) ?? ms(u.sportsLastLogin)
+  const r = ms(u.racingLastSeen) ?? ms(u.racingLastLogin)
+  if (s == null && r == null) return { at: null, site: null }
+  if (r == null || (s != null && s >= r)) return { at: s, site: 'sports' }
+  return { at: r, site: 'racing' }
+}
+
+function statusOf(at: number | null, now: number): Status {
+  if (at == null) return 'never'
+  const ago = now - at
+  if (ago < ONLINE_MS) return 'online'
+  if (ago < DAY_MS) return 'today'
+  if (ago < 7 * DAY_MS) return 'week'
+  return 'away'
+}
+
+const STATUS: Record<Status, { dot: string; label: string }> = {
+  online: { dot: 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.18)]', label: 'Online' },
+  today: { dot: 'bg-amber-400', label: 'Today' },
+  week: { dot: 'bg-slate-400', label: 'This week' },
+  away: { dot: 'bg-slate-600', label: 'Away' },
+  never: { dot: 'border border-slate-600 bg-transparent', label: 'Not yet' },
+}
+
+function ago(at: number | null, now: number): string {
+  if (at == null) return 'Never'
+  const s = Math.max(0, Math.round((now - at) / 1000))
+  if (s < 60) return 'Just now'
+  const m = Math.round(s / 60)
+  if (m < 60) return `${m} min ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.round(h / 24)
+  if (d < 30) return `${d}d ago`
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+const full = (at: number | null) =>
+  at == null
+    ? 'Never'
+    : new Date(at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
 function when(iso: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString()
+  const t = ms(iso)
+  return t == null ? '—' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+function Avatar({ name, status }: { name: string; status: Status }) {
+  return (
+    <span className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-[11px] font-semibold uppercase text-slate-300">
+      {name.slice(0, 2)}
+      <span
+        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-surface-raised ${STATUS[status].dot}`}
+      />
+    </span>
+  )
+}
+
+function Stat({ label, value, hint, tone }: { label: string; value: number; hint: string; tone?: string }) {
+  return (
+    <div className="rounded-xl border border-surface-border bg-surface-raised px-4 py-3">
+      <div className="text-[10px] font-medium uppercase tracking-wider text-slate-500">{label}</div>
+      <div className={`mt-1 text-2xl font-semibold tabular-nums ${tone ?? 'text-slate-100'}`}>{value}</div>
+      <div className="mt-0.5 text-[11px] text-slate-500">{hint}</div>
+    </div>
+  )
 }
 
 /**
  * The page shell the other full-width routes use.
  *
  * This page is routed OUTSIDE `App`, so nothing above it supplies a surface,
- * a height or a single pixel of padding — it was rendering flush against the
- * viewport on all four edges with no way back to the board. Movers,
- * Settlement, Late Bets and Pending Bets all frame themselves the same way,
- * and a page that is reached from the same rail should not be the one that
- * looks different.
+ * a height or a single pixel of padding. Movers, Settlement, Late Bets and
+ * Pending Bets all frame themselves the same way.
  */
 function Shell({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -85,9 +161,14 @@ export default function Users() {
   const [resetting, setResetting] = useState<ManagedUser | null>(null)
   const [resetPass, setResetPass] = useState('')
 
+  const [query, setQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState<Role | 'all'>('all')
+
   // Bumped to refetch. Keeps the fetch inside the effect so nothing sets state
   // synchronously during render.
   const [reloadKey, setReloadKey] = useState(0)
+  // The clock the "5 min ago"s and online dots are read against.
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     let cancelled = false
@@ -96,6 +177,7 @@ export default function Users() {
         if (cancelled) return
         setUsers(u)
         setError(null)
+        setNow(Date.now())
       })
       .catch((e) => {
         if (!cancelled) setError((e as Error).message)
@@ -107,6 +189,38 @@ export default function Users() {
       cancelled = true
     }
   }, [reloadKey])
+
+  // Who is online changes on its own: refetch every minute, quietly.
+  useEffect(() => {
+    const t = setInterval(() => setReloadKey((k) => k + 1), 60e3)
+    return () => clearInterval(t)
+  }, [])
+
+  const rows = useMemo(() => {
+    return users
+      .map((u) => {
+        const act = lastActive(u)
+        return { u, act, status: statusOf(act.at, now), login: ms(u.sportsLastLogin) }
+      })
+      .sort((a, b) => (b.act.at ?? -1) - (a.act.at ?? -1) || a.u.username.localeCompare(b.u.username))
+  }, [users, now])
+
+  const counts = useMemo(() => {
+    const c = { online: 0, today: 0, week: 0, never: 0 }
+    for (const r of rows) {
+      if (r.status === 'online') c.online++
+      if (r.status === 'online' || r.status === 'today') c.today++
+      if (r.status !== 'away' && r.status !== 'never') c.week++
+      if (r.login == null) c.never++
+    }
+    return c
+  }, [rows])
+
+  const shown = rows.filter(
+    (r) =>
+      (roleFilter === 'all' || r.u.role === roleFilter) &&
+      (!query.trim() || r.u.username.toLowerCase().includes(query.trim().toLowerCase())),
+  )
 
   const run = async (fn: () => Promise<void>, ok: string) => {
     setBusy(true)
@@ -153,6 +267,13 @@ export default function Users() {
     >
       {error && <p className="text-sm text-red-400">{error}</p>}
       {notice && <p className="text-sm text-emerald-400">{notice}</p>}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Online now" value={counts.online} hint="active in the last 5 min" tone="text-emerald-300" />
+        <Stat label="Active today" value={counts.today} hint="last 24 hours, either desk" />
+        <Stat label="This week" value={counts.week} hint={`of ${users.length} accounts`} />
+        <Stat label="Not signed in here" value={counts.never} hint="no sign-in recorded on this site" tone={counts.never ? 'text-slate-400' : undefined} />
+      </div>
 
       {adding && (
         <div className="bg-surface-raised border border-surface-border rounded-xl p-4 flex flex-wrap items-end gap-3">
@@ -205,58 +326,85 @@ export default function Users() {
       )}
 
       <div className="bg-surface-raised border border-surface-border rounded-xl overflow-hidden">
-        {loading ? (
-          // User, role, created, actions — the columns it becomes.
-          <div>
-            <div className="flex items-center gap-3 px-4 py-2.5 border-b border-surface-border">
-              <Skeleton className="h-2.5 w-10" />
-            </div>
-            <div className="divide-y divide-surface-border">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-3 px-4 py-2.5">
-                  <Skeleton delay={i} className="h-4 w-28 shrink-0" />
-                  <Skeleton delay={i} className="h-3.5 w-14 shrink-0" />
-                  <Skeleton delay={i} className="h-3 w-24 shrink-0 hidden sm:block" />
-                  <Skeleton delay={i} className="h-4 w-16 ml-auto shrink-0" />
-                </div>
-              ))}
-            </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-surface-border px-3 py-2">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search users"
+              className="w-full rounded-lg border border-surface-border bg-surface py-1.5 pl-8 pr-3 text-sm text-slate-100 placeholder:text-slate-600 focus:border-emerald-500/60 focus:outline-none"
+            />
           </div>
-        ) : users.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-center text-slate-500">No users.</p>
+          <div className="flex items-center gap-1">
+            {(['all', ...ROLES] as const).map((r) => {
+              const n = r === 'all' ? users.length : users.filter((u) => u.role === r).length
+              const on = roleFilter === r
+              return (
+                <button
+                  key={r}
+                  onClick={() => setRoleFilter(r)}
+                  className={`rounded-md px-2 py-1 text-xs capitalize transition-colors ${on ? 'bg-white/10 text-slate-100' : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'}`}
+                >
+                  {r} <span className="tabular-nums text-slate-500">{n}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="divide-y divide-surface-border">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-4 py-3">
+                <Skeleton delay={i} className="h-8 w-8 shrink-0 rounded-full" />
+                <Skeleton delay={i} className="h-4 w-28 shrink-0" />
+                <Skeleton delay={i} className="h-3.5 w-14 shrink-0" />
+                <Skeleton delay={i} className="h-3 w-20 shrink-0 hidden sm:block" />
+                <Skeleton delay={i} className="h-4 w-16 ml-auto shrink-0" />
+              </div>
+            ))}
+          </div>
+        ) : shown.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-center text-slate-500">{users.length ? 'No users match.' : 'No users.'}</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-surface-border">
                 <th className="text-left font-medium px-4 py-2.5">User</th>
                 <th className="text-left font-medium px-3 py-2.5">Role</th>
-                <th className="text-left font-medium px-3 py-2.5 hidden sm:table-cell">Created</th>
-                <th className="text-right font-medium px-4 py-2.5">Actions</th>
+                <th className="text-left font-medium px-3 py-2.5 hidden md:table-cell">Last active</th>
+                <th className="text-left font-medium px-3 py-2.5 hidden md:table-cell">Last login</th>
+                <th className="text-left font-medium px-3 py-2.5 hidden lg:table-cell">Created</th>
+                <th className="text-right font-medium px-4 py-2.5"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-surface-border">
-              {users.map((u) => {
+              {shown.map(({ u, act, status, login }) => {
                 const isMe = u.id === me?.id
                 return (
                   <tr key={u.id} className="transition-colors hover:bg-white/5">
                     <td className="px-4 py-2.5">
-                      <span className="text-slate-100 font-medium">{u.username}</span>
-                      {isMe && <span className="ml-2 text-[10px] uppercase tracking-wider text-slate-500">you</span>}
+                      <div className="flex items-center gap-3">
+                        <Avatar name={u.username} status={status} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate font-medium text-slate-100">{u.username}</span>
+                            {isMe && <span className="text-[10px] uppercase tracking-wider text-slate-500">you</span>}
+                          </div>
+                          <div className={`text-[11px] ${status === 'online' ? 'text-emerald-400' : 'text-slate-500'}`}>
+                            {STATUS[status].label}
+                            {/* On a phone the activity columns are hidden; keep the gist here. */}
+                            <span className="md:hidden">{act.at != null && status !== 'online' ? ` · ${ago(act.at, now)}` : ''}</span>
+                          </div>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
                       {/*
-                        * The pill is the only select in the app with a colour
-                        * behind it, and it was the only one without
-                        * `appearance-none` — so the browser drew its own arrow
-                        * INSIDE the tinted box, hard up against uppercase text
-                        * that `tracking-wider` had already pushed toward the
-                        * right edge. Hence the cramped look.
-                        *
-                        * The arrow is ours now, with `pr-6` reserved for it, so
-                        * the padding is even on both sides and the same on
-                        * every browser. It stays visible because without it a
-                        * coloured pill reads as a label rather than something
-                        * you can change.
+                        * appearance-none with our own arrow and pr-6 reserved
+                        * for it: the browser's arrow sat inside the tinted
+                        * pill hard against the uppercase text.
                         */}
                       <span className="relative inline-flex items-center">
                         <select
@@ -277,15 +425,24 @@ export default function Users() {
                             </option>
                           ))}
                         </select>
-                        <ChevronDown
-                          size={12}
-                          className="pointer-events-none absolute right-1.5 opacity-70"
-                        />
+                        <ChevronDown size={12} className="pointer-events-none absolute right-1.5 opacity-70" />
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-slate-400 hidden sm:table-cell">{when(u.createdAt)}</td>
+                    <td className="px-3 py-2.5 hidden md:table-cell" title={full(act.at)}>
+                      <div className={status === 'online' ? 'text-emerald-300' : 'text-slate-300'}>
+                        {status === 'online' ? 'Now' : ago(act.at, now)}
+                      </div>
+                      {act.site && (
+                        <div className="text-[11px] text-slate-500">{act.site === 'sports' ? 'Sports desk' : 'Racing desk'}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 hidden md:table-cell" title={full(login)}>
+                      <div className={login == null ? 'text-slate-500' : 'text-slate-300'}>{ago(login, now)}</div>
+                      {login != null && <div className="text-[11px] text-slate-500">{full(login)}</div>}
+                    </td>
+                    <td className="px-3 py-2.5 text-slate-400 hidden lg:table-cell">{when(u.createdAt)}</td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex items-center justify-end gap-1">
                         <button
                           onClick={() => {
                             setResetting(u)
@@ -294,7 +451,7 @@ export default function Users() {
                           className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-slate-400 hover:text-slate-100 hover:bg-white/5 transition-colors"
                           title="Set a new password"
                         >
-                          <KeyRound size={14} /> Password
+                          <KeyRound size={14} /> <span className="hidden sm:inline">Password</span>
                         </button>
                         <button
                           disabled={busy || isMe}
@@ -316,6 +473,10 @@ export default function Users() {
           </table>
         )}
       </div>
+
+      <p className="px-1 text-[11px] text-slate-500">
+        Last login is a sign-in on this site, recorded from 30 Dec 2026. Last active is the latest of this site and the racing desk.
+      </p>
 
       {resetting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">

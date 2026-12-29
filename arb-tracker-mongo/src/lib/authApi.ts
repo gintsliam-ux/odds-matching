@@ -16,6 +16,11 @@ export interface SessionUser {
 export interface ManagedUser extends SessionUser {
   createdAt: string | null
   updatedAt: string | null
+  /** Last sign-in and last activity here, and on the racing desk (same accounts). */
+  sportsLastLogin: string | null
+  sportsLastSeen: string | null
+  racingLastLogin: string | null
+  racingLastSeen: string | null
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
