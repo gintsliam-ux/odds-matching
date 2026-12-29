@@ -123,19 +123,16 @@ const toPublic = (d) => ({
   role: d.role ?? 'support',
   createdAt: isoOrNull(d.createdAt),
   updatedAt: isoOrNull(d.updatedAt),
-  // This site's, and the racing desk's, which writes the same pair under its
-  // own prefix on the same shared accounts.
+  // This desk's only; the racing desk keeps its own pair (racingLast*).
   sportsLastLogin: isoOrNull(d.sportsLastLogin),
   sportsLastSeen: isoOrNull(d.sportsLastSeen),
-  racingLastLogin: isoOrNull(d.racingLastLogin),
-  racingLastSeen: isoOrNull(d.racingLastSeen),
 });
 
 /*
  * When each account last signed in here and was last seen using the site, for
  * the Users page. Two fields on the shared account, prefixed for this site as
  * the racing desk prefixes its own (racingLastLogin, racingLastSeen), so
- * neither overwrites the other and the page can show both.
+ * neither overwrites the other.
  *
  * Seen is written at most every SEEN_EVERY_MS per account: the instance
  * remembers its last write, and the filter skips a row written more recently

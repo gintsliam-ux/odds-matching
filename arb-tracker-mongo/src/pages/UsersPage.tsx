@@ -42,13 +42,12 @@ const ms = (iso: string | null) => {
   return Number.isNaN(t) ? null : t
 }
 
-/** The latest of this site's and the racing desk's, and which it was. */
-function lastActive(u: ManagedUser): { at: number | null; site: 'sports' | 'racing' | null } {
-  const s = ms(u.sportsLastSeen) ?? ms(u.sportsLastLogin)
-  const r = ms(u.racingLastSeen) ?? ms(u.racingLastLogin)
-  if (s == null && r == null) return { at: null, site: null }
-  if (r == null || (s != null && s >= r)) return { at: s, site: 'sports' }
-  return { at: r, site: 'racing' }
+/**
+ * Activity on this desk only. The racing desk writes its own pair on the same
+ * accounts and shows them on its own Users page.
+ */
+function lastActive(u: ManagedUser): { at: number | null } {
+  return { at: ms(u.sportsLastSeen) ?? ms(u.sportsLastLogin) }
 }
 
 function statusOf(at: number | null, now: number): Status {
@@ -270,7 +269,7 @@ export default function Users() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Online now" value={counts.online} hint="active in the last 5 min" tone="text-emerald-300" />
-        <Stat label="Active today" value={counts.today} hint="last 24 hours, either desk" />
+        <Stat label="Active today" value={counts.today} hint="last 24 hours" />
         <Stat label="This week" value={counts.week} hint={`of ${users.length} accounts`} />
         <Stat label="Not signed in here" value={counts.never} hint="no sign-in recorded on this site" tone={counts.never ? 'text-slate-400' : undefined} />
       </div>
@@ -432,9 +431,6 @@ export default function Users() {
                       <div className={status === 'online' ? 'text-emerald-300' : 'text-slate-300'}>
                         {status === 'online' ? 'Now' : ago(act.at, now)}
                       </div>
-                      {act.site && (
-                        <div className="text-[11px] text-slate-500">{act.site === 'sports' ? 'Sports desk' : 'Racing desk'}</div>
-                      )}
                     </td>
                     <td className="px-3 py-2.5 hidden md:table-cell" title={full(login)}>
                       <div className={login == null ? 'text-slate-500' : 'text-slate-300'}>{ago(login, now)}</div>
@@ -475,7 +471,7 @@ export default function Users() {
       </div>
 
       <p className="px-1 text-[11px] text-slate-500">
-        Last login is a sign-in on this site, recorded from 30 Dec 2026. Last active is the latest of this site and the racing desk.
+        Sports desk only: sign-ins and activity on this site, recorded from 30 Dec 2026. The racing desk keeps its own.
       </p>
 
       {resetting && (
