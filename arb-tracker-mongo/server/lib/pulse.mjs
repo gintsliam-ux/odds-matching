@@ -146,20 +146,8 @@ const PULSE_SPORTS = ['soccer', 'tennis', 'basketball', 'baseball', 'icehockey',
 async function apiPulse() {
   const now = Date.now();
   // Both already cached for the board, so the bar costs nothing extra.
-  const [rows, liveRows, fixtures] = await Promise.all([
+  const [rows, fixtures] = await Promise.all([
     Promise.all(PULSE_SPORTS.map((s) => apiOddsForSport(s).catch(() => []))).then((r) => r.flat()),
-    /*
-     * The live feed, for the live dot's own age.
-     *
-     * The closing drain cannot answer it. For a game in play the newest
-     * `current_at` it holds is whenever that book last moved a PRE-MATCH
-     * price, which read as 29 minutes old on a bar sitting next to a running
-     * game. The live rows move constantly, and share their cache entry with
-     * the board's own fixture build, so this costs nothing.
-     */
-    Promise.all(PULSE_SPORTS.map((s) => apiOddsForSport(s, { live: true }).catch(() => []))).then(
-      (r) => r.flat(),
-    ),
     Promise.all(PULSE_SPORTS.map((s) => apiFixtures(s).catch(() => []))).then((r) => r.flat()),
   ]);
 
@@ -211,11 +199,6 @@ async function apiPulse() {
     if (!prev || at > prev) bookAt.set(owner, at);
   }
 
-  let liveAt = null;
-  for (const r of liveRows) {
-    const at = r.current_at ? new Date(r.current_at).getTime() : null;
-    if (at && (!liveAt || at > liveAt)) liveAt = at;
-  }
   const stamp = (ms) => (ms ? new Date(ms).toISOString() : null);
 
   // Same order the Mongo path returns, so the two bars read alike.
@@ -236,18 +219,9 @@ async function apiPulse() {
       warn: b.warn,
       stale: b.stale,
     })),
-    {
-      key: 'live',
-      // "Live", as the Mongo path calls it. The same key labelled two different
-      // things read as two different checks.
-      label: 'Live',
-      at: stamp(liveAt),
-      detail: inPlay.size ? `${inPlay.size}` : undefined,
-      // Nothing in play at 4am is not a fault.
-      idle: inPlay.size === 0,
-      warn: 5,
-      stale: 15,
-    },
+    // No "Live" dot: in-play prices stopped being captured on 19 Nov 2026
+    // (capture.mjs, LIVE_ODDS), so it had nothing to time and sat grey. The
+    // scores dot is the live check now; its count is the games in play.
     // Only once the store stamps score changes. Until then the column is null
     // for every fixture and a dot would be permanently grey, which reads as
     // broken rather than as not-yet-available.
@@ -335,16 +309,6 @@ export async function fetchPulse() {
       warn: b.warn,
       stale: b.stale,
     })),
-    {
-      key: 'live',
-      label: 'Live',
-      at: iso(live[0]?.updated_at),
-      detail: live.length ? `${live.length}` : undefined,
-      // No live fixtures at 4am is not a fault either.
-      idle: live.length === 0,
-      warn: 5,
-      stale: 15,
-    },
     {
       key: 'scores',
       label: 'Scores',
