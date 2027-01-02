@@ -136,8 +136,13 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`[sports-odds-desk] API on http://localhost:${PORT}`);
+// HOST pins the listener to one address. On the Mac mini it is 127.0.0.1, so
+// the only way in is the tunnel; unset (a laptop, the NAS) it listens on every
+// address as before.
+const HOST = process.env.HOST || undefined;
+
+server.listen({ port: PORT, host: HOST }, () => {
+  console.log(`[sports-odds-desk] API on http://${HOST || 'localhost'}:${PORT}`);
   console.log(`[sports-odds-desk] source: ${describeSource()}`);
   warmCaches();
 });
